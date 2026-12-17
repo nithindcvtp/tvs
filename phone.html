@@ -2494,12 +2494,12 @@ waPhotoStart.addEventListener("click", () => {
   // Fail closed: older auto-open extensions must never receive an active
   // automatic request. Keep only the token for manual right-click import.
   const safeAuto = document.documentElement.dataset.cmPhotoBridge === "1.3" &&
-    document.documentElement.dataset.cmPhotoExtensionVersion === "1.3.1";
+    document.documentElement.dataset.cmPhotoExtensionVersion === "1.3.2";
   if (safeAuto) {
     waPhotoTransfer.dataset.importPhone = digits;
     waPhotoTransfer.dataset.importName = name;
     waPhotoTransfer.dataset.importStarted = String(Date.now());
-    waPhotoTransfer.dataset.importSafeVersion = "1.3.1";
+    waPhotoTransfer.dataset.importSafeVersion = "1.3.2";
   }
   document.getElementById("waPhotoTarget").textContent = "Import for " + [name, "+" + digits].filter(Boolean).join(" · ");
   // Deep-link to this exact contact rather than the WhatsApp Web homepage.
