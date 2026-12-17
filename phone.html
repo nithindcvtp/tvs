@@ -630,6 +630,17 @@
   #dtmfStopBtn { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-soft); }
   .dtmf-help { font-size: 12px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
 
+  /* ---------- WhatsApp photo import ---------- */
+  .wa-photo-btn { width:100%; margin-top:10px; display:flex; align-items:center; justify-content:center; gap:8px; background:#e8f5ee; color:#16634a; border:1px solid #bddfce; font-weight:650; }
+  .wa-photo-icon { width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center; border:2px solid currentColor; border-radius:50%; font-size:12px; line-height:1; }
+  .wa-photo-panel { margin-top:10px; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius); padding:14px; }
+  .wa-photo-panel[hidden] { display:none; }
+  .wa-photo-panel p { color:var(--muted); font-size:13px; line-height:1.5; margin:6px 0 10px; }
+  .wa-photo-panel strong { font-size:14px; overflow-wrap:anywhere; }
+  .wa-photo-links { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+  .wa-photo-links a, .wa-photo-links button { color:var(--accent); font-size:13px; font-weight:650; }
+  .wa-photo-status { font-size:13px; font-weight:650; color:var(--accent); margin-top:8px; }
+  .wa-photo-status[data-error="true"] { color:var(--danger); }
   /* ---------- Enlarged contact photo ---------- */
   .detail-photo-button {
     padding: 0; border: 0; overflow: hidden; background: var(--line);
@@ -765,6 +776,19 @@
             <input type="file" accept="image/*" id="fPhotoInput" style="font-size:13px; width:100%;">
             <button type="button" class="text-btn danger" id="removePhotoBtn" style="padding:4px 0 0; font-size:13px; display:none;">Remove photo</button>
           </div>
+        </div>
+        <button type="button" class="secondary-btn wa-photo-btn" id="waPhotoStart"><span class="wa-photo-icon" aria-hidden="true">↗</span> Import WhatsApp Photo</button>
+        <div class="wa-photo-panel" id="waPhotoPanel" hidden>
+          <strong id="waPhotoTarget"></strong>
+          <p>Open the person's profile in WhatsApp Web. Right-click a visible photo and choose “Import into Contact Manager”. Verify the contact and preview before saving.</p>
+          <div class="wa-photo-links">
+            <a id="waPhotoChat" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web</a>
+            <a href="whatsapp-photo-import.html" target="_blank" rel="noopener noreferrer">Install extension</a>
+            <button type="button" class="text-btn" id="waPhotoCancel">Cancel import</button>
+          </div>
+          <p>Already signed in? Use that existing WhatsApp tab instead. Import only photos you have permission to store and share.</p>
+          <div id="waPhotoStatus" class="wa-photo-status" role="status" aria-live="polite"></div>
+          <input type="file" id="waPhotoTransfer" accept="image/jpeg,image/png" hidden>
         </div>
       </div>
       <div class="field"><label>Name</label><input type="text" id="fName" placeholder="Full name"></div>
@@ -1836,6 +1860,7 @@ function openForm(contact) {
   selectedFormGroups = contact ? contactGroups(contact) : [];
   renderFormGroupChips();
 
+  cancelWhatsAppPhotoImport();
   currentPhotoUrl = contact ? asText(contact.PhotoUrl).trim() : "";
   pendingPhotoBase64 = null;
   pendingPhotoMimeType = null;
@@ -1847,6 +1872,7 @@ function openForm(contact) {
 }
 
 function closeForm() {
+  cancelWhatsAppPhotoImport();
   document.getElementById("formOverlay").classList.remove("open");
 }
 
@@ -1869,6 +1895,10 @@ function readFormValues() {
 }
 
 async function saveForm() {
+  if (waPhotoTransfer.dataset.importToken) {
+    alert("Finish or cancel the WhatsApp photo import before saving.");
+    return;
+  }
   const values = readFormValues();
   if (!values.Name) { alert("Name is required."); return; }
 
@@ -2367,6 +2397,7 @@ document.getElementById("formCancelBtn").addEventListener("click", closeForm);
 document.getElementById("formSaveBtn").addEventListener("click", saveForm);
 
 document.getElementById("fPhotoInput").addEventListener("change", (e) => {
+  cancelWhatsAppPhotoImport();
   const file = e.target.files[0];
   if (!file) return;
   if (!file.type.startsWith("image/")) {
@@ -2392,11 +2423,99 @@ document.getElementById("fPhotoInput").addEventListener("change", (e) => {
 });
 
 document.getElementById("removePhotoBtn").addEventListener("click", () => {
+  cancelWhatsAppPhotoImport();
   photoRemoved = true;
   pendingPhotoBase64 = null;
   pendingPhotoMimeType = null;
   document.getElementById("fPhotoInput").value = "";
   updatePhotoPreview();
+});
+
+/* ---------------- User-selected WhatsApp photo import ---------------- */
+const waPhotoPanel = document.getElementById("waPhotoPanel");
+const waPhotoStatus = document.getElementById("waPhotoStatus");
+const waPhotoTransfer = document.getElementById("waPhotoTransfer");
+const waPhotoStart = document.getElementById("waPhotoStart");
+
+function cancelWhatsAppPhotoImport() {
+  delete waPhotoTransfer.dataset.importToken;
+  waPhotoTransfer.value = "";
+  waPhotoPanel.hidden = true;
+  waPhotoStatus.textContent = "";
+  delete waPhotoStatus.dataset.error;
+  waPhotoStart.disabled = false;
+}
+
+function waPhotoPhone() {
+  const raw = document.getElementById("fWhatsApp").value.trim() || document.getElementById("fPhone").value.trim();
+  // Do not silently invent a country code. The open-chat link is only
+  // specific when the contact's number is already in international format.
+  const digits = normalizePhone(raw);
+  return raw.startsWith("+") && /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
+}
+
+waPhotoStart.addEventListener("click", () => {
+  if (!document.getElementById("formOverlay").classList.contains("open")) return;
+  const name = document.getElementById("fName").value.trim();
+  const rawPhone = document.getElementById("fWhatsApp").value.trim() || document.getElementById("fPhone").value.trim();
+  if (!name && !rawPhone) { alert("Enter the contact's name or phone number first."); return; }
+  cancelWhatsAppPhotoImport();
+  waPhotoTransfer.dataset.importToken = crypto.randomUUID();
+  document.getElementById("waPhotoTarget").textContent = "Import for " + [name, rawPhone].filter(Boolean).join(" · ");
+  const digits = waPhotoPhone();
+  document.getElementById("waPhotoChat").href = digits ? "https://web.whatsapp.com/send?phone=" + encodeURIComponent(digits) : "https://web.whatsapp.com/";
+  waPhotoPanel.hidden = false;
+  waPhotoStatus.textContent = "Waiting for selected photo…";
+  waPhotoStart.disabled = true;
+});
+document.getElementById("waPhotoCancel").addEventListener("click", cancelWhatsAppPhotoImport);
+for (const id of ["fName", "fPhone", "fWhatsApp"]) {
+  document.getElementById(id).addEventListener("input", () => {
+    if (waPhotoTransfer.dataset.importToken) cancelWhatsAppPhotoImport();
+  });
+}
+
+waPhotoTransfer.addEventListener("change", () => {
+  const token = waPhotoTransfer.dataset.importToken;
+  const file = waPhotoTransfer.files[0];
+  if (!token || !file || !document.getElementById("formOverlay").classList.contains("open")) return;
+  if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    waPhotoTransfer.value = "";
+    waPhotoStatus.dataset.error = "true";
+    waPhotoStatus.textContent = "Choose a JPEG or PNG photo under 5 MB.";
+    return;
+  }
+  waPhotoStatus.textContent = "Preparing preview…";
+  delete waPhotoStatus.dataset.error;
+  const reader = new FileReader();
+  reader.onerror = () => {
+    if (waPhotoTransfer.dataset.importToken !== token) return;
+    waPhotoStatus.dataset.error = "true";
+    waPhotoStatus.textContent = "Couldn't read the selected photo. Try again.";
+  };
+  reader.onload = () => {
+    // Closing the form, changing the target, or starting another import
+    // invalidates this one; never attach a photo to a different contact.
+    if (waPhotoTransfer.dataset.importToken !== token || !document.getElementById("formOverlay").classList.contains("open")) return;
+    const result = String(reader.result);
+    const comma = result.indexOf(",");
+    if (comma < 0 || !result.startsWith("data:" + file.type + ";base64,")) {
+      waPhotoStatus.dataset.error = "true";
+      waPhotoStatus.textContent = "Photo could not be read.";
+      return;
+    }
+    pendingPhotoMimeType = file.type;
+    pendingPhotoBase64 = result.slice(comma + 1);
+    photoRemoved = false;
+    document.getElementById("fPhotoInput").value = "";
+    updatePhotoPreview();
+    delete waPhotoTransfer.dataset.importToken;
+    waPhotoTransfer.value = "";
+    waPhotoStatus.textContent = "Photo ready. Check the preview and tap Save to attach it.";
+    waPhotoStatus.dataset.error = "false";
+    waPhotoStart.disabled = false;
+  };
+  reader.readAsDataURL(file);
 });
 
 document.getElementById("fName").addEventListener("input", () => {
