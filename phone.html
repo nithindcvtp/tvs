@@ -780,7 +780,7 @@
         <button type="button" class="secondary-btn wa-photo-btn" id="waPhotoStart"><span class="wa-photo-icon" aria-hidden="true">↗</span> Import WhatsApp Photo</button>
         <div class="wa-photo-panel" id="waPhotoPanel" hidden>
           <strong id="waPhotoTarget"></strong>
-          <p>The selected contact's WhatsApp chat opens directly. Extension v1.2 opens the visible profile photo and shows the progress in WhatsApp. Right-click the enlarged photo and choose “Import into Contact Manager”. If it does not open, click the contact's photo manually.</p>
+          <p>The selected contact's WhatsApp chat opens directly. Automatic opening requires extension v1.3 or later. If no actual photo can be identified, the process stops without clicking any other control. Right-click the enlarged photo and choose “Import into Contact Manager”. If it does not open, click the contact's photo manually.</p>
           <div class="wa-photo-links">
             <a id="waPhotoChat" href="#" target="_blank" rel="noopener noreferrer">Open selected contact</a>
             <a id="waPhotoFallback" href="#" target="_blank" rel="noopener noreferrer">Alternative WhatsApp link</a>
@@ -2490,9 +2490,15 @@ waPhotoStart.addEventListener("click", () => {
   }
   cancelWhatsAppPhotoImport();
   waPhotoTransfer.dataset.importToken = crypto.randomUUID();
-  waPhotoTransfer.dataset.importPhone = digits;
-  waPhotoTransfer.dataset.importName = name;
-  waPhotoTransfer.dataset.importStarted = String(Date.now());
+  // Fail closed: older auto-open extensions must never receive an active
+  // automatic request. Keep only the token for manual right-click import.
+  const safeAuto = document.documentElement.dataset.cmPhotoBridge === "1.3" &&
+    document.documentElement.dataset.cmPhotoExtensionVersion === "1.3.0";
+  if (safeAuto) {
+    waPhotoTransfer.dataset.importPhone = digits;
+    waPhotoTransfer.dataset.importName = name;
+    waPhotoTransfer.dataset.importStarted = String(Date.now());
+  }
   document.getElementById("waPhotoTarget").textContent = "Import for " + [name, "+" + digits].filter(Boolean).join(" · ");
   // Deep-link to this exact contact rather than the WhatsApp Web homepage.
   const chatUrl = "https://web.whatsapp.com/send?phone=" + encodeURIComponent(digits);
@@ -2501,13 +2507,12 @@ waPhotoStart.addEventListener("click", () => {
   waPhotoPanel.hidden = false;
   waPhotoStatus.textContent = "Waiting for selected photo…";
   waPhotoStart.disabled = true;
-  // Version 1.2 owns the new WhatsApp tab and keeps the target across
-  // WhatsApp's navigation/redirects. Older versions retain manual import.
-  if (document.documentElement.dataset.cmPhotoBridge === "1.2") {
-    waPhotoStatus.textContent = "Extension v1.2 connected. Opening the selected contact…";
+  // Only the fail-closed extension receives permission to attempt UI clicks.
+  if (safeAuto) {
+    waPhotoStatus.textContent = "Safe photo opener connected. Opening the selected contact…";
     document.dispatchEvent(new Event("cm-photo-open"));
   } else {
-    waPhotoStatus.textContent = "Auto-open extension v1.2 not detected. Update it or open the photo manually.";
+    waPhotoStatus.textContent = "Automatic opening disabled for older extensions. Update to v1.3 or open the photo manually.";
     window.open(chatUrl, "_blank", "noopener,noreferrer");
   }
 });
