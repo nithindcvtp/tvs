@@ -31,6 +31,7 @@ function pendingAutoImport() {
   const form = document.getElementById("formOverlay");
   const field = document.getElementById("waPhotoTransfer");
   if (!form?.classList.contains("open") || !field?.dataset.importToken ||
+      field.dataset.importSafeVersion !== "1.3.0" ||
       !/^[1-9]\d{7,14}$/.test(field.dataset.importPhone || "")) return null;
   const started = Number(field.dataset.importStarted);
   if (!Number.isFinite(started) || started > Date.now() || Date.now() - started > 120000) return null;
@@ -129,7 +130,9 @@ const STATUS = {
   "profile":"Profile image found. Enlarging it…",
   "opened":"Profile photo opened. Right-click it to import.",
   "no-chat":"The chat header could not be found. Open the photo manually.",
-  "no-profile":"The profile photo control could not be found. Open it manually.",
+  "no-profile":"No verified profile photo control was found. Automatic opening stopped.",
+  "no-photo":"No visible profile photo was found. Nothing was clicked in the Contact info panel.",
+  "unsafe-control":"The control could not be verified safely. Automatic opening stopped.",
   "unverified":"Could not verify the selected contact. Check the contact and open the photo manually.",
   "not-enlarged":"Could not confirm the enlarged photo. Click the visible profile photo if needed.",
   "canceled":"Automatic opening stopped because you interacted with WhatsApp."
@@ -138,7 +141,7 @@ async function receiveStatus(message,sender) {
   if (!sender.tab?.id || sender.frameId !== 0 || !whatsappUrl(sender.url)) return {ok:false};
   const intent=await getIntent(sender.tab.id), text=STATUS[message.stage];
   if (!intent || !text || intent.token !== message.token || !await isCurrent(intent)) return {ok:false};
-  const done=["opened","no-chat","no-profile","unverified","not-enlarged","canceled"].includes(message.stage);
+  const done=["opened","no-chat","no-profile","no-photo","unsafe-control","unverified","not-enlarged","canceled"].includes(message.stage);
   if (done) await saveIntent(sender.tab.id,{...intent,finished:true});
   await progress(intent,text,done && message.stage!=="opened");
   return {ok:true};
