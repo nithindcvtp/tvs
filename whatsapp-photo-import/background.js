@@ -37,36 +37,126 @@ function pendingAutoImport() {
   return {token:field.dataset.importToken,phone:field.dataset.importPhone,name:field.dataset.importName || ""};
 }
 
-// Authorize only a direct link for the exact selected phone number, and only
-// while one contact form is waiting for the photo. Recheck before each click.
-async function authorizeProfileOpen(message, sender) {
-  if (!sender.tab?.id || sender.frameId !== 0) return {ok:false};
-  let url;
-  try { url = new URL(sender.url); } catch { return {ok:false}; }
-  if (url.origin !== "https://web.whatsapp.com" ||
-      !/^[1-9]\d{7,14}$/.test(message.phone || "")) return {ok:false};
-  const isFirst = message.type === "authorize-profile-open";
-  if (isFirst && (!/^\/send\/?$/.test(url.pathname) ||
-      url.searchParams.get("phone") !== message.phone)) return {ok:false};
-  if (!isFirst && url.searchParams.has("phone") &&
-      url.searchParams.get("phone") !== message.phone) return {ok:false};
-  const tabs = await chrome.tabs.query({url:MANAGER_PATTERN});
-  const ready = [];
-  for (const tab of tabs) {
-    try {
-      const request = await runInTab(tab.id, pendingAutoImport);
-      if (request?.token) ready.push(request);
-    } catch { /* No manager import is active in this tab. */ }
-  }
-  if (ready.length !== 1 || ready[0].phone !== message.phone ||
-      (!isFirst && ready[0].token !== message.token)) return {ok:false};
-  return {ok:true,token:ready[0].token,name:ready[0].name};
+const profileKey = id => "cm-profile-tab-" + id;
+const MAX_AGE = 120000;
+function managerUrl(url) {
+  try {const u = new URL(url); return u.origin === "https://nithindcvtp.github.io" && u.pathname === "/tvs/phone.html";} catch {return false;}
 }
-
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (!message || !["authorize-profile-open","recheck-profile-open"].includes(message.type)) return;
-  authorizeProfileOpen(message,sender).then(respond, () => respond({ok:false}));
+function whatsappUrl(url) {
+  try {return new URL(url).origin === "https://web.whatsapp.com";} catch {return false;}
+}
+async function getIntent(tabId) {
+  const key = profileKey(tabId);
+  const intent = (await chrome.storage.session.get(key))[key];
+  if (!intent || Date.now() - intent.started > MAX_AGE) return null;
+  return intent;
+}
+async function saveIntent(tabId,intent) {
+  await chrome.storage.session.set({[profileKey(tabId)]:intent});
+}
+async function isCurrent(intent) {
+  try {
+    const active = await runInTab(intent.managerId,pendingAutoImport);
+    return active?.token === intent.token && active.phone === intent.phone;
+  } catch {return false;}
+}
+async function progress(intent,text,error=false) {
+  try {await chrome.tabs.sendMessage(intent.managerId,{type:"profile-progress",token:intent.token,text,error});} catch {}
+}
+async function startProfileOpen(message,sender) {
+  if (!sender.tab?.id || sender.frameId !== 0 || !managerUrl(sender.url)) return {ok:false};
+  const active = await runInTab(sender.tab.id,pendingAutoImport);
+  if (!active || active.token !== message.token || active.phone !== message.phone) return {ok:false,message:"The selected contact changed."};
+  // Create a known tab first. Do not depend on the WhatsApp URL retaining the
+  // phone query after the app redirects from /send to its main single-page UI.
+  const already = await chrome.storage.session.get(null);
+  for (const [key,old] of Object.entries(already)) {
+    if (!key.startsWith("cm-profile-tab-")) continue;
+    if (old?.managerId === sender.tab.id && old.token === active.token && Date.now()-old.started<MAX_AGE) return {ok:true};
+    if (Date.now()-old.started>MAX_AGE) await chrome.storage.session.remove(key);
+  }
+  const target = await chrome.tabs.create({url:"about:blank",active:true,windowId:sender.tab.windowId,openerTabId:sender.tab.id});
+  if (!target.id) return {ok:false};
+  const intent={managerId:sender.tab.id,token:active.token,phone:active.phone,name:active.name,started:Date.now(),finished:false};
+  await saveIntent(target.id,intent);
+  try {
+    await chrome.tabs.update(target.id,{url:"https://web.whatsapp.com/send?phone="+encodeURIComponent(active.phone)});
+    await progress(intent,"WhatsApp tab opened. Waiting for the profile photo…");
+    return {ok:true};
+  } catch {
+    await chrome.storage.session.remove(profileKey(target.id));
+    return {ok:false,message:"Could not open WhatsApp. Use Open selected contact."};
+  }
+}
+async function getProfileAuthorization(message,sender) {
+  if (!sender.tab?.id || sender.frameId !== 0 || !whatsappUrl(sender.url)) return {ok:false};
+  const intent = await getIntent(sender.tab.id);
+  if (!intent || intent.finished || !await isCurrent(intent)) return {ok:false};
+  const url=new URL(sender.url);
+  if (url.searchParams.has("phone") && url.searchParams.get("phone") !== intent.phone) return {ok:false};
+  if (message.type==="recheck-profile-open" && message.token !== intent.token) return {ok:false};
+  return {ok:true,token:intent.token,phone:intent.phone,name:intent.name};
+}
+const STATUS = {
+  "connected":"Auto-opener connected to WhatsApp.",
+  "chat":"Chat header found. Opening the profile…",
+  "checking":"Checking the visible contact info…",
+  "profile":"Profile image found. Enlarging it…",
+  "opened":"Profile photo opened. Right-click it to import.",
+  "no-chat":"The chat header could not be found. Open the photo manually.",
+  "no-profile":"The profile photo control could not be found. Open it manually.",
+  "unverified":"Could not verify the selected contact. Check the contact and open the photo manually.",
+  "not-enlarged":"Could not confirm the enlarged photo. Click the visible profile photo if needed.",
+  "canceled":"Automatic opening stopped because you interacted with WhatsApp."
+};
+async function receiveStatus(message,sender) {
+  if (!sender.tab?.id || sender.frameId !== 0 || !whatsappUrl(sender.url)) return {ok:false};
+  const intent=await getIntent(sender.tab.id), text=STATUS[message.stage];
+  if (!intent || !text || intent.token !== message.token || !await isCurrent(intent)) return {ok:false};
+  const done=["opened","no-chat","no-profile","unverified","not-enlarged","canceled"].includes(message.stage);
+  if (done) await saveIntent(sender.tab.id,{...intent,finished:true});
+  await progress(intent,text,done && message.stage!=="opened");
+  return {ok:true};
+}
+chrome.runtime.onMessage.addListener((message,sender,respond) => {
+  if (!message) return;
+  let task;
+  if (message.type==="start-profile-open") task=startProfileOpen(message,sender);
+  else if (["get-profile-intent","recheck-profile-open"].includes(message.type)) task=getProfileAuthorization(message,sender);
+  else if (message.type==="profile-stage") task=receiveStatus(message,sender);
+  else return;
+  task.then(respond,()=>respond({ok:false,message:"Extension could not connect."}));
   return true;
+});
+async function injectProfileOpener(tabId,tab) {
+  if (!whatsappUrl(tab?.url)) return;
+  const intent=await getIntent(tabId);
+  if (!intent || intent.finished || !await isCurrent(intent)) return;
+  try {
+    await chrome.scripting.executeScript({target:{tabId},files:["open-profile.js"]});
+  } catch {
+    await progress(intent,"Waiting for WhatsApp to finish loading…");
+  }
+}
+// Only tabs created by an explicit Contact Manager request are eligible.
+chrome.tabs.onUpdated.addListener((tabId,change,tab) => {
+  if (change.status === "complete" && whatsappUrl(tab.url)) injectProfileOpener(tabId,tab).catch(()=>{});
+});
+chrome.tabs.onRemoved.addListener(tabId=>{chrome.storage.session.remove(profileKey(tabId)).catch(()=>{});});
+
+// Toolbar button is a manual retry on the same tracked tab. It does not
+// search unrelated chats, and still verifies the selected contact.
+chrome.action.onClicked.addListener(async tab => {
+  try {
+    if (!tab?.id || !whatsappUrl(tab.url)) return;
+    const intent=await getIntent(tab.id);
+    if (!intent || !await isCurrent(intent)) {
+      await runInTab(tab.id,()=>alert("Open Import WhatsApp Photo from Contact Manager first."));
+      return;
+    }
+    await saveIntent(tab.id,{...intent,finished:false});
+    await injectProfileOpener(tab.id,tab);
+  } catch {}
 });
 
 function readSelectedPhoto(srcUrl) {
