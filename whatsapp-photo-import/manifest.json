@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TVS Contact Manager - Photo Import",
-  "version": "1.3.1",
-  "description": "Safely opens only verified visible profile photo controls. Stops when no actual photo is available.",
+  "version": "1.3.2",
+  "description": "Opens only verified Contact info and View photo controls containing a real visible image.",
   "permissions": [
     "activeTab",
     "scripting",
