@@ -2,12 +2,13 @@
 (() => {
   // A tiny bridge on the contact manager only. No WhatsApp data is read here.
   if (location.origin !== "https://nithindcvtp.github.io" || location.pathname !== "/tvs/phone.html") return;
-  document.documentElement.dataset.cmPhotoBridge = "1.2";
-  document.documentElement.dataset.cmPhotoExtensionVersion = "1.2.2";
+  document.documentElement.dataset.cmPhotoBridge = "1.3";
+  document.documentElement.dataset.cmPhotoExtensionVersion = "1.3.0";
   const current = () => {
     const field = document.getElementById("waPhotoTransfer");
     const form = document.getElementById("formOverlay");
-    if (!form?.classList.contains("open") || !field?.dataset.importToken) return null;
+    if (!form?.classList.contains("open") || !field?.dataset.importToken ||
+        field.dataset.importSafeVersion !== "1.3.0") return null;
     return {token:field.dataset.importToken,phone:field.dataset.importPhone};
   };
   function status(token, text, error=false) {
