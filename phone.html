@@ -898,8 +898,8 @@
   <div class="dtmf-contact" id="dtmfContact"></div>
   <div class="field">
     <label for="dtmfPrefix">Dialing prefix (optional, up to 4 characters)</label>
-    <input type="text" id="dtmfPrefix" maxlength="4" placeholder="e.g. 0, 00, *9#" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="dtmfPrefixHint">
-    <div id="dtmfPrefixHint" class="dtmf-help">0–9, * and # (also A–D). Leave blank for no prefix.</div>
+    <input type="text" id="dtmfPrefix" maxlength="4" value="00" placeholder="e.g. 0, 00, *9#" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="dtmfPrefixHint">
+    <div id="dtmfPrefixHint" class="dtmf-help">Defaults to 00 each call. Edit or clear it as needed. Prefix digits have longer pauses.</div>
   </div>
   <div class="dtmf-preview-box">
     <label for="dtmfSequence">Number to broadcast</label>
@@ -2464,6 +2464,8 @@ const DTMF_FREQUENCIES = Object.freeze({
 });
 const DTMF_TONE_SECONDS = 0.15;
 const DTMF_GAP_SECONDS = 0.10;
+const DTMF_DEFAULT_PREFIX = "00";
+const DTMF_PREFIX_GAP_SECONDS = 0.30;
 const dtmfDialog = document.getElementById("dtmfDialog");
 const dtmfPrefixField = document.getElementById("dtmfPrefix");
 const dtmfSequenceOutput = document.getElementById("dtmfSequence");
@@ -2519,7 +2521,7 @@ function openDtmf(phone, name) {
   if (!number) return;
   stopDtmf();
   dtmfSelectedNumber = number;
-  dtmfPrefixField.value = "";
+  dtmfPrefixField.value = DTMF_DEFAULT_PREFIX;
   document.getElementById("dtmfContact").textContent =
     [asText(name).trim(), asText(phone).trim()].filter(Boolean).join(" · ");
   setDtmfStatus("Ready to play");
@@ -2546,6 +2548,7 @@ async function playDtmf() {
   if (dtmfPlaying || !dtmfDialog.open) return;
   const sequence = updateDtmfPreview();
   if (!sequence) return;
+  const prefixLength = dtmfPrefix().length;
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) {
     setDtmfStatus("This browser does not support Web Audio. Try Chrome or Edge.", true);
@@ -2560,12 +2563,11 @@ async function playDtmf() {
     dtmfContext = ctx;
     await ctx.resume();
     if (generation !== dtmfGeneration || !dtmfDialog.open) return;
-    const start = ctx.currentTime + 0.06;
+    let t = ctx.currentTime + 0.06;
     let lastOscillator;
     // Two simultaneous sine waves per character, with short fades to avoid
     // clicks and a silent interval between characters for reliable decoding.
     for (let i = 0; i < sequence.length; i++) {
-      const t = start + i * (DTMF_TONE_SECONDS + DTMF_GAP_SECONDS);
       const end = t + DTMF_TONE_SECONDS;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0, t);
@@ -2582,6 +2584,8 @@ async function playDtmf() {
         osc.stop(end);
         lastOscillator = osc;
       }
+      // Slow down just the prefix, including the pause before the contact number.
+      t = end + (i < prefixLength ? DTMF_PREFIX_GAP_SECONDS : DTMF_GAP_SECONDS);
     }
     setDtmfStatus("Playing " + sequence.length + " tones…");
     lastOscillator.onended = () => {
