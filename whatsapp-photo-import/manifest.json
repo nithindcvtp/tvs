@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "TVS Contact Manager - Photo Import",
+  "version": "1.0.0",
+  "description": "Import one user-selected, visible WhatsApp Web photo into an open contact edit form.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://nithindcvtp.github.io/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Contact Manager Photo Import: right-click a visible image in WhatsApp Web"
+  },
+  "minimum_chrome_version": "102"
+}
