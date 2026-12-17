@@ -66,11 +66,18 @@
   // Compare only visible header/profile labels, never message bodies.
   function matchesContact(scope, name) {
     const expected = normalizedName(name);
-    for (const element of scope.querySelectorAll("[title], [aria-label], h1, h2, h3, span, [dir=auto]")) {
+    // The current WhatsApp Contact info pane renders its displayed phone
+    // number in ordinary divs as well as spans. Only inspect this bounded
+    // header/pane, not message history or hidden data.
+    const box=scope.getBoundingClientRect();
+    for (const element of scope.querySelectorAll("[title], [aria-label], h1, h2, h3, span, div, p, [dir=auto]")) {
       if (!visible(element)) continue;
-      const values = [element.getAttribute("title"),element.getAttribute("aria-label")];
-      if (!element.children.length) values.push(element.textContent);
-      if (values.some(v => v && (phoneFromLabel(v) === phone || (expected && normalizedName(v) === expected)))) return true;
+      const r=element.getBoundingClientRect();
+      if(r.top>box.top+Math.min(450,box.height))continue;
+      const values=[element.getAttribute("title"),element.getAttribute("aria-label")];
+      const text=String(element.textContent||"").trim();
+      if(text.length>0&&text.length<125)values.push(text);
+      if(values.some(v=>v&&(phoneFromLabel(v)===phone||(expected&&normalizedName(v)===expected))))return true;
     }
     return false;
   }
@@ -117,28 +124,93 @@
     return labels[0]||null;
   }
 
-  function panel() {
-    const strongCandidates = document.querySelectorAll(
-      '[data-testid="contact-info-drawer"], [data-testid="contact-info"], [data-testid="drawer-right"], aside, [role="complementary"]'
-    );
-    for (const candidate of strongCandidates) {
-      if (!visible(candidate)) continue;
-      const r=candidate.getBoundingClientRect();
-      if(r.width >= 180 && r.width <= innerWidth*0.75 && r.left > innerWidth*0.25) return candidate;
-    }
-    // A visible "Contact info" heading provides a layout-independent fallback.
-    // Walk up only to the narrow right-hand drawer, not the message area.
-    for (const label of document.querySelectorAll('h1,h2,h3,[role="heading"],span,[title],[aria-label]')) {
-      if (!visible(label) || label.children.length > 2) continue;
-      const texts = [label.textContent,label.getAttribute("title"),label.getAttribute("aria-label")];
-      if (!texts.some(t => normalizedName(t) === "contact info")) continue;
-      for (let el = label.parentElement, i = 0; el && i < 7; el = el.parentElement, i++) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 180 && r.width <= innerWidth * 0.75 && r.left >= innerWidth * 0.25 && r.height>150 &&
-            (avatarCandidates(el,56,600).length||r.height>innerHeight*0.45)) return el;
-      }
+  const PHOTO_LABEL=/^(view (?:profile )?(?:photo|picture)|open (?:profile )?(?:photo|picture)|profile photo)$/i;
+  function photoLabel(el) {
+    return ["aria-label","title","data-tooltip","data-tooltip-content","aria-description"].some(a=>PHOTO_LABEL.test(String(el.getAttribute(a)||"").trim()));
+  }
+  function isRightDrawer(el) {
+    if(!visible(el))return false;
+    const r=el.getBoundingClientRect();
+    return r.width>=180&&r.width<=innerWidth*0.72&&r.left>=innerWidth*0.33&&
+      r.right>=innerWidth*0.88&&r.height>=Math.min(230,innerHeight*0.4);
+  }
+  function drawerAncestor(node) {
+    // Go past small title/header/photo blocks to the full right-side panel.
+    for(let el=node;el&&el!==document.body;el=el.parentElement) {
+      if(isRightDrawer(el))return el;
     }
     return null;
+  }
+  function panel() {
+    // Prefer the exact, visible Contact info heading in the right-side drawer.
+    const labels=document.querySelectorAll('h1,h2,h3,[role="heading"],header span,header div,span,[title],[aria-label]');
+    for(const label of labels){
+      if(!visible(label))continue;
+      const r=label.getBoundingClientRect();
+      if(r.left<innerWidth*0.45||r.top>150)continue;
+      if(![label.textContent,label.getAttribute("title"),label.getAttribute("aria-label")].some(t=>normalizedName(t)==="contact info"))continue;
+      const p=drawerAncestor(label);
+      if(p)return p;
+    }
+    // WhatsApp's "View photo" button provides a second reliable anchor even
+    // if the panel has no conventional aside/section tag.
+    for(const el of document.querySelectorAll('[aria-label],[title],[data-tooltip],[data-tooltip-content],[aria-description]')){
+      if(!visible(el)||!photoLabel(el))continue;
+      const r=el.getBoundingClientRect();
+      if(r.left<innerWidth*0.45||r.top>innerHeight*0.55)continue;
+      const p=drawerAncestor(el);
+      if(p)return p;
+    }
+    for(const el of document.querySelectorAll('[data-testid="contact-info-drawer"],[data-testid="contact-info"],[data-testid="drawer-right"],aside,[role="complementary"]')){
+      if(isRightDrawer(el))return el;
+      const p=drawerAncestor(el);
+      if(p)return p;
+    }
+    return null;
+  }
+  function topProfilePhoto(p) {
+    const box=p.getBoundingClientRect();
+    const centered=(el,min=30,max=400)=>{
+      if(!visible(el))return false;
+      const r=el.getBoundingClientRect(),cx=r.left+r.width/2;
+      return r.top>=box.top&&r.top<box.top+Math.min(360,box.height*0.65)&&
+        r.width>=min&&r.height>=min&&r.width<=max&&r.height<=max&&
+        Math.abs(cx-(box.left+box.width/2))<=box.width*0.32;
+    };
+    // Actual WhatsApp Web UI: the large circular avatar has a "View photo"
+    // tooltip/accessibility label. Click its own visible control first.
+    const labeled=Array.from(p.querySelectorAll('[aria-label],[title],[data-tooltip],[data-tooltip-content],[aria-description]'))
+      .filter(el=>photoLabel(el)&&centered(el,24,420));
+    if(labeled.length){
+      labeled.sort((a,b)=>b.getBoundingClientRect().width-a.getBoundingClientRect().width);
+      return {el:labeled[0],semantic:true};
+    }
+    // The same avatar may instead be an image wrapped in a role=button.
+    // Use actual rendered size/placement, not transient CSS class names.
+    const imgs=Array.from(p.querySelectorAll('img')).filter(el=>centered(el,48,380))
+      .sort((a,b)=>b.getBoundingClientRect().width-a.getBoundingClientRect().width);
+    if(imgs.length)return {el:imgs[0],semantic:false};
+    // A circular button in the upper center also supports a CSS background
+    // image; keep its bounds larger than the separate Voice/Video/Search buttons.
+    const controls=Array.from(p.querySelectorAll('button,[role="button"],[tabindex="0"]')).filter(el=>{
+      const r=el.getBoundingClientRect();
+      return centered(el,68,300)&&r.width/r.height>0.65&&r.width/r.height<1.5;
+    }).sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);
+    return controls.length?{el:controls[0],semantic:true}:null;
+  }
+  function clickPhotoControl(photo,p) {
+    let el=photo?.el;
+    if(!visible(el)||!p.contains(el))return false;
+    // Prefer the precise View photo button or clickable wrapper instead of
+    // clicking a tooltip or a descendant with pointer-events disabled.
+    const button=el.closest?.('button,[role="button"],[tabindex="0"]');
+    if(button&&p.contains(button)&&visible(button))el=button;
+    if(photo.semantic||button||photoLabel(el)){
+      if(typeof el.click!=="function")return false;
+      el.click();
+      return true;
+    }
+    return clickVisible(el,p);
   }
 
   function viewerOpen() {
@@ -196,22 +268,21 @@
     try {await chrome.runtime.sendMessage({type:"profile-stage",stage:value,token});} catch {}
     if (["opened","no-chat","no-profile","unverified","not-enlarged","canceled"].includes(value)) {
       const currentToast=toast;
-      setTimeout(()=>currentToast?.remove(),10000);
+      setTimeout(()=>currentToast?.remove(),45000);
     }
   }
-  function topProfilePhoto(p) {
-    const box=p.getBoundingClientRect();
-    return avatarCandidates(p,56,600).filter(img=>{
-      const r=img.getBoundingClientRect();
-      return r.top>=box.top&&r.top<box.top+Math.min(450,box.height*0.65);
-    }).sort((a,b)=>b.getBoundingClientRect().width-a.getBoundingClientRect().width)[0];
-  }
-
   async function run() {
     let last="";
     const mark=async value=>{last=value;await stage(value)};
     try {
-      const permission=await chrome.runtime.sendMessage({type:"get-profile-intent"});
+      let permission=await chrome.runtime.sendMessage({type:"get-profile-intent"});
+      // The service worker may be starting at the same moment the document
+      // loads. Retry briefly only if this is a direct WhatsApp contact link.
+      for(let attempt=0;!permission?.ok&&attempt<3&&new URL(location.href).searchParams.has("phone");attempt++){
+        await delay(600);
+        if(canceled)return;
+        permission=await chrome.runtime.sendMessage({type:"get-profile-intent"});
+      }
       if(!permission?.ok)return;
       phone=permission.phone;token=permission.token;name=permission.name;
       if(!/^[1-9]\d{7,14}$/.test(phone)||!active())return;
@@ -221,6 +292,8 @@
       // chat's Contact info text and match the displayed phone there.
       let stable=null,stableAt=0;
       const selected=await waitFor(()=>{
+        const existing=panel();
+        if(existing&&topProfilePhoto(existing)&&matchesContact(existing,name))return {existing};
         const h=header();
         if(!h){stable=null;return null;}
         const verified=matchesContact(h,name)||directPhoneStillPresent();
@@ -231,14 +304,20 @@
         return Date.now()-stableAt>=1000?{h,control,verified}:null;
       });
       if(!selected){if(!canceled)await mark("no-chat");return;}
-      if(!await authorized(token)||header()!==selected.h||!visible(selected.control))return;
-      await mark(selected.verified?"chat":"checking");
-      if(!active())return;
       if(!await authorized(token))return;
-      // Re-evaluate the direct contact header after awaiting async extension operations.
-      const currentlyVerified=matchesContact(selected.h,name)||directPhoneStillPresent();
-      const control=currentlyVerified?(avatarCandidates(selected.h,18,140)[0]||headerInfoControl(selected.h)):headerInfoControl(selected.h);
-      if(!control||!clickVisible(control,selected.h)){await mark("no-profile");return;}
+      let currentlyVerified=false;
+      if(selected.existing){
+        currentlyVerified=matchesContact(selected.existing,name);
+        await mark("checking");
+      }else{
+        if(header()!==selected.h||!visible(selected.control))return;
+        await mark(selected.verified?"chat":"checking");
+        if(!active()||!await authorized(token))return;
+        // Re-evaluate the direct contact header after async extension operations.
+        currentlyVerified=matchesContact(selected.h,name)||directPhoneStillPresent();
+        const control=currentlyVerified?(avatarCandidates(selected.h,18,140)[0]||headerInfoControl(selected.h)):headerInfoControl(selected.h);
+        if(!control||!clickVisible(control,selected.h)){await mark("no-profile");return;}
+      }
 
       // Some WhatsApp layouts show a viewer directly; others open the contact
       // information drawer. Inspect only that visible drawer, not messages.
@@ -257,9 +336,9 @@
         const identified=await waitFor(()=>matchesContact(next.p,name),Math.min(stopAt,Date.now()+6000));
         if(!identified){await mark("unverified");return;}
       }
-      if(!await authorized(token)||!visible(next.photo))return;
+      if(!await authorized(token)||!visible(next.photo.el))return;
       await mark("profile");
-      if(!await authorized(token)||!clickVisible(next.photo,next.p)){await mark("no-profile");return;}
+      if(!await authorized(token)||!clickPhotoControl(next.photo,next.p)){await mark("no-profile");return;}
       const full=await waitFor(()=>viewerOpen(),Math.min(stopAt,Date.now()+8000));
       if(canceled)return;
       await mark(full?"opened":"not-enlarged");
