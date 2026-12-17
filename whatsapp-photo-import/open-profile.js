@@ -1,6 +1,6 @@
 "use strict";
-// Fail-closed photo opener. Only explicit contact controls and verified
-// actual image elements. No arbitrary button, pointer or coordinate clicks.
+// Fail-closed photo opener: only the two explicitly labeled WhatsApp buttons
+// verified by the on-device DOM diagnostic. No generic or coordinate clicks.
 (() => {
   if(location.origin!=="https://web.whatsapp.com"||globalThis.__cmPhotoOpening)return;
   globalThis.__cmPhotoOpening=true;
@@ -36,6 +36,7 @@
     return digits;
   }
   const explicitInfo=/^(?:contact info|view contact info|open contact info|view profile)$/i;
+  const explicitPhoto=/^(?:view|open) (?:profile )?(?:photo|picture)$/i;
   const actionAttributes=["aria-label","title","data-tooltip","data-tooltip-content","aria-description","data-icon","data-testid"];
   const forbidden=/\b(?:call|calling|calls|dial|dialer|ring|voice|video|audio|phone|telephone|search|menu|send|message|messages|invite|add|block|report|delete|mute|star|archive|forward|share|edit|close|remove|camera|microphone)\b/i;
   const placeholder=/default[-_ ]?(?:user|avatar|profile)|placeholder|no[-_ ]?(?:photo|image|avatar)|person[-_ ]?icon|empty[-_ ]?(?:avatar|photo)/i;
@@ -61,10 +62,6 @@
   function labelMatches(el,re){
     return ["aria-label","title","data-tooltip","data-tooltip-content","aria-description"].some(a=>re.test(String(el.getAttribute(a)||"").trim()));
   }
-  function ownContactLabel(el){
-    const vals=[el.getAttribute("title"),el.getAttribute("aria-label"),String(el.textContent||"").trim()];
-    return vals.some(t=>t&&(phoneFromLabel(t)===phone||(name&&norm(t)===norm(name))));
-  }
   function matchContact(scope,phoneOnly=false){
     const box=scope.getBoundingClientRect();
     for(const el of scope.querySelectorAll("h1,h2,h3,span,div,p,[title],[aria-label],[dir=auto]")){
@@ -80,57 +77,31 @@
   function header(){
     return Array.from(document.querySelectorAll('#main header,main header,[role="main"] header,[data-testid="conversation-header"],[data-testid="conversation-panel-wrapper"] header,[data-testid="chat-header"]')).find(visible);
   }
-  function covered(el){
-    const r=el.getBoundingClientRect();
-    const x=Math.max(0,Math.min(innerWidth-1,r.left+r.width/2));
-    const y=Math.max(0,Math.min(innerHeight-1,r.top+r.height/2));
-    const hit=document.elementFromPoint(x,y);
-    return !hit||!(hit===el||el.contains(hit)||hit.contains(el)&&hit!==document.body&&hit!==document.documentElement);
-  }
-  // An actual image is eligible only in the exact avatar region, never by
-  // the dimensions of a generic button. Inspect its enclosing action wrappers
-  // for incompatible call icons/labels, including sibling icons.
-  function safeImageTarget(el,scope,minSize){
-    if(!scope?.contains(el)||!realPhotoImage(el,minSize)||covered(el)||hasForbiddenAction(el,scope))return false;
-    for(let a=el.parentElement;a&&a!==scope;a=a.parentElement){
-      // The ancestor can receive the bubbling click. Reject any action wrapper
-      // with call-related children, even if the image itself has no label.
-      const r=a.getBoundingClientRect(),i=el.getBoundingClientRect();
-      const tightlyWraps=r.width<=i.width+35&&r.height<=i.height+35;
-      if((tightlyWraps||a.matches?.('button,[role="button"],[tabindex="0"]'))&&hasForbiddenAction(a,scope))return false;
-    }
+  function safeButton(el,scope,label){
+    // Only a real, enabled, positively identified semantic button. Direct
+    // click is dispatched to that button itself, never to a hit-test result
+    // or ancestor. WhatsApp renders the SVG photo with pointer events off.
+    if(!el||!scope?.contains(el)||!visible(el)||!el.matches('button,[role="button"]')||
+      !labelMatches(el,label)||hasForbiddenAction(el,scope)||el.disabled||
+      el.getAttribute("aria-disabled")==="true"||
+      el.closest('[hidden],[inert],[aria-hidden="true"]')||
+      getComputedStyle(el).pointerEvents==="none")return false;
+    if(document.visibilityState&&document.visibilityState!=="visible")return false;
     return true;
   }
-  function headerAvatar(el,h){
-    if(!safeImageTarget(el,h,20))return false;
-    const r=el.getBoundingClientRect(),b=h.getBoundingClientRect();
-    const cx=r.left+r.width/2,cy=r.top+r.height/2;
-    return r.width>=20&&r.width<=75&&r.height>=20&&r.height<=75&&
-      r.width/r.height>=0.75&&r.width/r.height<=1.33&&
-      cx>=b.left&&cx<=b.left+Math.min(100,b.width*0.25)&&
-      Math.abs(cy-(b.top+b.height/2))<=Math.max(10,b.height*0.22);
-  }
   function safeHeaderControl(el,h){
-    if(!visible(el)||!h.contains(el)||hasForbiddenAction(el,h)||covered(el))return false;
-    if(el.tagName==="IMG")return headerAvatar(el,h);
-    const r=el.getBoundingClientRect(),box=h.getBoundingClientRect();
-    // Only the positively labeled Contact info control OR the exact selected
-    // contact's own visible name/number. No generic header buttons/icons.
-    if(labelMatches(el,explicitInfo))return r.width<=box.width*0.75;
-    if(!ownContactLabel(el))return false;
-    if(!/^(SPAN|DIV|H1|H2|H3|P|BUTTON)$/.test(el.tagName||""))return false;
-    return r.width>0&&r.width<=Math.min(360,box.width*0.65)&&r.height<=Math.max(66,box.height)&&
-      r.left>=box.left&&r.left<box.left+box.width*0.65&&!el.querySelector('button,[role="button"],[data-icon]');
+    if(!safeButton(el,h,explicitInfo))return false;
+    const r=el.getBoundingClientRect(),b=h.getBoundingClientRect();
+    // On the user's current layout the actual Contact info button covers
+    // 762/994 pixels. The size is a boundary, not a click heuristic:
+    // the exact label and call-action denylist are mandatory.
+    return r.left>=b.left-2&&r.left<=b.left+Math.min(24,b.width*0.08)&&
+      r.right<=b.right-20&&r.top>=b.top-2&&r.bottom<=b.bottom+2&&
+      r.width>=40&&r.height>=22;
   }
   function headerControl(h){
-    const candidates=Array.from(h.querySelectorAll('[aria-label],[title],[data-tooltip],[data-tooltip-content],[aria-description],span[dir="auto"],span[title],span,div[dir="auto"],h1,h2,h3'));
-    const explicit=candidates.find(el=>labelMatches(el,explicitInfo)&&safeHeaderControl(el,h));
-    if(explicit)return explicit;
-    const avatars=Array.from(h.querySelectorAll("img")).filter(el=>headerAvatar(el,h));
-    // Click the IMG itself; never climb to a button. The drawer's exact
-    // phone number is checked before allowing enlargement.
-    if(avatars.length===1)return avatars[0];
-    return candidates.find(el=>ownContactLabel(el)&&safeHeaderControl(el,h))||null;
+    const candidates=Array.from(h.querySelectorAll('button,[role="button"]')).filter(el=>safeHeaderControl(el,h));
+    return candidates.length===1?candidates[0]:null;
   }
   function isRightDrawer(el){
     if(!visible(el))return false;
@@ -156,48 +127,63 @@
     }
     return null;
   }
-  function realPhotoImage(el,minSize=48){
-    if(!visible(el)||el.tagName!=="IMG"||!el.complete||el.naturalWidth<minSize||el.naturalHeight<minSize)return false;
-    const r=el.getBoundingClientRect();
-    if(r.width<minSize||r.height<minSize||placeholder.test(attrText(el)+" "+String(el.getAttribute("alt")||"")))return false;
-    const src=String(el.currentSrc||el.src||"");
+  function trustedPhotoSource(src){
+    src=String(src||"");
     if(!src||placeholder.test(src)||/\.svg(?:[?#]|$)/i.test(src))return false;
-    // Actual displayed WhatsApp photos are loaded image blobs or HTTPS media.
-    // SVG/default/data placeholders and unknown sources are not eligible.
     try{
       const u=new URL(src,location.href);
       return u.protocol==="blob:"&&u.origin==="https://web.whatsapp.com"||
         u.protocol==="https:"&&/(^|\.)whatsapp\.net$/i.test(u.hostname)&&!/^static\./i.test(u.hostname);
     }catch{return false;}
   }
+  function realPhotoImage(el,minSize=60){
+    if(!visible(el)||placeholder.test(attrText(el)+" "+String(el.getAttribute("alt")||"")))return false;
+    const tag=String(el.tagName||"").toLowerCase(),r=el.getBoundingClientRect();
+    if(r.width<minSize||r.height<minSize)return false;
+    if(tag==="img"){
+      return el.complete&&el.naturalWidth>=minSize&&el.naturalHeight>=minSize&&trustedPhotoSource(el.currentSrc||el.src);
+    }
+    if(tag==="image"&&el.namespaceURI==="http://www.w3.org/2000/svg"&&el.closest("svg")){
+      // The user's actual profile photo is an SVG <image> referring to
+      // WhatsApp's displayed HTTPS photo. Default-avatar paths, icons,
+      // empty SVGs, data placeholders and non-WhatsApp URLs are rejected.
+      return trustedPhotoSource(el.getAttribute("href")||el.getAttribute("xlink:href")||el.href?.baseVal);
+    }
+    return false;
+  }
   function safePhotoControl(el,p){
-    // Photo stage accepts IMG elements only. Voice, Video and Search
-    // buttons (even if large and centered) are never click targets.
-    if(!safeImageTarget(el,p,60))return false;
+    if(!safeButton(el,p,explicitPhoto)||!matchContact(p,true))return false;
     const r=el.getBoundingClientRect(),b=p.getBoundingClientRect(),cx=r.left+r.width/2;
-    if(r.width>290||r.height>290||r.width/r.height<0.65||r.width/r.height>1.5||
+    if(r.width<60||r.height<60||r.width>290||r.height>290||r.width/r.height<0.65||r.width/r.height>1.5||
       r.top<b.top||r.top>b.top+Math.min(175,b.height*0.35)||
       Math.abs(cx-(b.left+b.width/2))>Math.min(55,b.width*0.15))return false;
-    // Confirm the image is above the displayed number, not a media thumbnail
-    // or an unrelated action. The phone is the source of truth across apps.
-    const number=Array.from(p.querySelectorAll("span,div,p,[dir=auto],[title],[aria-label]")).find(n=>{
+    const images=Array.from(el.querySelectorAll("img,svg image")).filter(img=>{
+      if(!realPhotoImage(img,60))return false;
+      const q=img.getBoundingClientRect();
+      return q.width>=r.width*.72&&q.height>=r.height*.72&&
+        Math.abs((q.left+q.width/2)-cx)<=r.width*.15&&
+        Math.abs((q.top+q.height/2)-(r.top+r.height/2))<=r.height*.15;
+    });
+    if(images.length!==1)return false;
+    // The real photo must also be above the exact selected phone number.
+    return Array.from(p.querySelectorAll("span,div,p,[dir=auto],[title],[aria-label]")).some(n=>{
       if(!visible(n))return false;
       const v=[n.getAttribute("title"),n.getAttribute("aria-label"),String(n.textContent||"").trim()];
-      return v.some(t=>t&&phoneFromLabel(t)===phone)&&n.getBoundingClientRect().top>=r.bottom-8&&n.getBoundingClientRect().top<=r.bottom+220;
+      const nr=n.getBoundingClientRect();
+      return v.some(t=>t&&phoneFromLabel(t)===phone)&&nr.top>=r.bottom-8&&nr.top<=r.bottom+220;
     });
-    return !!number;
   }
   function photoControl(p){
-    const imgs=Array.from(p.querySelectorAll("img")).filter(el=>safePhotoControl(el,p));
-    // No generic control fallback, even if no photo or an ambiguous match.
-    return imgs.length===1?imgs[0]:null;
+    const matches=Array.from(p.querySelectorAll('button,[role="button"]')).filter(el=>safePhotoControl(el,p));
+    // Unlabeled, absent or ambiguous photo controls stop the import.
+    return matches.length===1?matches[0]:null;
   }
   function safeClick(el,scope,kind){
     // This is the ONLY code path that invokes click(). Re-check the positive
     // allowlist and denylist immediately before the actual interaction.
     if(!active()||typeof el?.click!=="function")return false;
-    if(kind==="contact-info"){if(!safeHeaderControl(el,scope))return false;}
-    else if(kind==="profile-photo"){if(!safePhotoControl(el,scope)||!matchContact(scope,true))return false;}
+    if(kind==="contact-info"){if(headerControl(scope)!==el)return false;}
+    else if(kind==="profile-photo"){if(photoControl(scope)!==el)return false;}
     else return false;
     el.click();
     return true;
@@ -207,7 +193,7 @@
       if(!visible(el))return false;
       const box=el.getBoundingClientRect();
       if(box.width<innerWidth*0.65&&box.height<innerHeight*0.65)return false;
-      return Array.from(el.querySelectorAll("img")).some(img=>visible(img)&&img.getBoundingClientRect().width>=180&&img.getBoundingClientRect().height>=180);
+      return Array.from(el.querySelectorAll("img,svg image")).some(img=>realPhotoImage(img,180));
     });
   }
   async function waitFor(find,deadline=stopAt){
@@ -225,7 +211,7 @@
     connected:"Safe photo opener connected",
     chat:"Opening verified Contact info",
     checking:"Checking the selected contact and visible profile photo",
-    profile:"Verified actual profile image - enlarging",
+    profile:"Verified View photo button and actual image - enlarging",
     opened:"Photo opened - right-click to import",
     "no-chat":"Contact info control not verified. Stopped safely.",
     "no-profile":"Contact info or photo control not verified. Stopped safely.",
