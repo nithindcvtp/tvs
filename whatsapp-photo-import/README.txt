@@ -1,28 +1,22 @@
-TVS Contact Manager - Photo Import (v1.2.2)
+TVS Contact Manager - Photo Import (v1.3.0)
 
-Update required
-1. Download and extract this ZIP; replace ALL files in the previous unpacked
-   extension folder, or remove the old extension and load the new folder.
-2. Open chrome://extensions (Edge: edge://extensions) and click Reload on the
-   extension, or Load unpacked. Confirm the displayed version is 1.2.2.
-3. Review the WhatsApp Web access permission for the automatic click.
-4. REFRESH Contact Manager (Ctrl+F5) so the new extension bridge connects.
+SAFETY UPDATE
+Versions 1.2.x must not use automatic photo opening. Version 1.3.0
+removes all generic button and image fallbacks. It only chooses a verified
+Contact info control/contact name and an explicitly labeled View photo
+control containing a real, visible profile image. If no such image or
+control exists, it stops. The normal manual right-click import is unchanged.
 
-Usage
-1. Edit the contact and click Import WhatsApp Photo.
-2. The extension opens a new WhatsApp tab and keeps the selected contact
-   even when WhatsApp redirects to its homepage internally. The page-load script
-   also resumes a matching import when the browser skips the tab event.
-3. Watch the small Contact Manager status message in WhatsApp. It will
-   attempt to open the photo viewer through the visible chat/profile controls.
-4. Right-click the enlarged image and select Import into Contact Manager,
-   verify the preview and save. If the opener stops or an unexpected WhatsApp
-   layout is shown, click the extension toolbar icon to retry on that same
-   tracked tab, or open the visible profile photo manually.
+Update:
+1. Replace the unpacked extension files (or download/extract this ZIP).
+2. Reload the extension in chrome://extensions or edge://extensions and
+   confirm version 1.3.0. Refresh Contact Manager with Ctrl+F5.
+3. Edit the contact and click Import WhatsApp Photo.
+4. If the photo is safely identified it opens. If unavailable or uncertain,
+   the opener stops. You can open an available visible photo manually and
+   right-click to import it. Verify the preview and save.
 
-The opener is injected only into the WhatsApp tab created for an explicit
-matching Contact Manager import. It does not scan chats, read hidden photos,
-send messages or automatically upload. It stops if the selected contact changes
-or you interact with WhatsApp. The right-click import reads one visible image
-you explicitly choose and preserves the existing save workflow. If the browser
-prevents export, upload an authorized image file instead.
+The extension never intentionally clicks Voice, Video, Call, Search, Send or
+other unrelated controls, and does not use hidden data or WhatsApp APIs.
+The website disables auto-opening for older extension versions. No new
+browser permissions are needed. Import only photos you may store/share.
