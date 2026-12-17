@@ -88,11 +88,36 @@ async function startProfileOpen(message,sender) {
     return {ok:false,message:"Could not open WhatsApp. Use Open selected contact."};
   }
 }
+async function findSinglePending() {
+  const managerTabs = await chrome.tabs.query({url:MANAGER_PATTERN});
+  const pending=[];
+  for (const tab of managerTabs) {
+    try {
+      const active=await runInTab(tab.id,pendingAutoImport);
+      if(active?.token)pending.push({managerId:tab.id,token:active.token,phone:active.phone,name:active.name,started:Date.now(),finished:false});
+    } catch {}
+  }
+  return pending.length===1?pending[0]:null;
+}
+
 async function getProfileAuthorization(message,sender) {
   if (!sender.tab?.id || sender.frameId !== 0 || !whatsappUrl(sender.url)) return {ok:false};
-  const intent = await getIntent(sender.tab.id);
-  if (!intent || intent.finished || !await isCurrent(intent)) return {ok:false};
   const url=new URL(sender.url);
+  let intent=await getIntent(sender.tab.id);
+  // If the site used its direct-link fallback instead of the manager bridge,
+  // recover ONLY the exact phone from the initial /send URL and one matching
+  // pending manager form (or its explicitly identified opener tab).
+  if (!intent && message.type==="get-profile-intent") {
+    const pending=await findSinglePending();
+    const urlPhone=url.searchParams.get("phone");
+    const exactRoute=/^\/send\/?$/.test(url.pathname)&&urlPhone===pending?.phone;
+    const linkedOpener=sender.tab.openerTabId===pending?.managerId;
+    if(pending && (exactRoute||linkedOpener) && (!urlPhone||urlPhone===pending.phone)) {
+      intent=pending;
+      await saveIntent(sender.tab.id,intent);
+    }
+  }
+  if (!intent || intent.finished || !await isCurrent(intent)) return {ok:false};
   if (url.searchParams.has("phone") && url.searchParams.get("phone") !== intent.phone) return {ok:false};
   if (message.type==="recheck-profile-open" && message.token !== intent.token) return {ok:false};
   return {ok:true,token:intent.token,phone:intent.phone,name:intent.name};
@@ -135,12 +160,12 @@ async function injectProfileOpener(tabId,tab) {
   try {
     await chrome.scripting.executeScript({target:{tabId},files:["open-profile.js"]});
   } catch {
-    await progress(intent,"Waiting for WhatsApp to finish loading…");
+    await progress(intent,"Waiting for WhatsApp's page script to start…");
   }
 }
 // Only tabs created by an explicit Contact Manager request are eligible.
 chrome.tabs.onUpdated.addListener((tabId,change,tab) => {
-  if (change.status === "complete" && whatsappUrl(tab.url)) injectProfileOpener(tabId,tab).catch(()=>{});
+  if ((change.status === "complete" || change.url) && whatsappUrl(tab.url)) injectProfileOpener(tabId,tab).catch(()=>{});
 });
 chrome.tabs.onRemoved.addListener(tabId=>{chrome.storage.session.remove(profileKey(tabId)).catch(()=>{});});
 
@@ -149,10 +174,15 @@ chrome.tabs.onRemoved.addListener(tabId=>{chrome.storage.session.remove(profileK
 chrome.action.onClicked.addListener(async tab => {
   try {
     if (!tab?.id || !whatsappUrl(tab.url)) return;
-    const intent=await getIntent(tab.id);
+    let intent=await getIntent(tab.id);
     if (!intent || !await isCurrent(intent)) {
-      await runInTab(tab.id,()=>alert("Open Import WhatsApp Photo from Contact Manager first."));
-      return;
+      // An explicit retry on the current WhatsApp tab can recover a lost
+      // navigation event, but still requires a single active selected contact.
+      intent=await findSinglePending();
+      if(!intent){
+        await runInTab(tab.id,()=>alert("Open Import WhatsApp Photo from Contact Manager first."));
+        return;
+      }
     }
     await saveIntent(tab.id,{...intent,finished:false});
     await injectProfileOpener(tab.id,tab);
