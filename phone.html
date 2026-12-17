@@ -780,11 +780,11 @@
         <button type="button" class="secondary-btn wa-photo-btn" id="waPhotoStart"><span class="wa-photo-icon" aria-hidden="true">↗</span> Import WhatsApp Photo</button>
         <div class="wa-photo-panel" id="waPhotoPanel" hidden>
           <strong id="waPhotoTarget"></strong>
-          <p>The selected contact's WhatsApp chat opens directly. Click their name or photo at the top to open their profile, then right-click the visible profile photo and choose “Import into Contact Manager”.</p>
+          <p>The selected contact's WhatsApp chat opens directly. Extension v1.1 opens the visible profile photo when available. Right-click the enlarged photo and choose “Import into Contact Manager”. If it does not open, click the contact's photo manually.</p>
           <div class="wa-photo-links">
             <a id="waPhotoChat" href="#" target="_blank" rel="noopener noreferrer">Open selected contact</a>
             <a id="waPhotoFallback" href="#" target="_blank" rel="noopener noreferrer">Alternative WhatsApp link</a>
-            <a href="whatsapp-photo-import.html" target="_blank" rel="noopener noreferrer">Install extension</a>
+            <a href="whatsapp-photo-import.html" target="_blank" rel="noopener noreferrer">Install / update extension</a>
             <button type="button" class="text-btn" id="waPhotoCancel">Cancel import</button>
           </div>
           <p>Verify the person before importing. Import only photos you have permission to store and share. The links open a chat without sending a message.</p>
@@ -2438,8 +2438,15 @@ const waPhotoStatus = document.getElementById("waPhotoStatus");
 const waPhotoTransfer = document.getElementById("waPhotoTransfer");
 const waPhotoStart = document.getElementById("waPhotoStart");
 
-function cancelWhatsAppPhotoImport() {
+function clearWhatsAppPhotoTarget() {
   delete waPhotoTransfer.dataset.importToken;
+  delete waPhotoTransfer.dataset.importPhone;
+  delete waPhotoTransfer.dataset.importName;
+  delete waPhotoTransfer.dataset.importStarted;
+}
+
+function cancelWhatsAppPhotoImport() {
+  clearWhatsAppPhotoTarget();
   waPhotoTransfer.value = "";
   waPhotoPanel.hidden = true;
   waPhotoStatus.textContent = "";
@@ -2483,6 +2490,9 @@ waPhotoStart.addEventListener("click", () => {
   }
   cancelWhatsAppPhotoImport();
   waPhotoTransfer.dataset.importToken = crypto.randomUUID();
+  waPhotoTransfer.dataset.importPhone = digits;
+  waPhotoTransfer.dataset.importName = name;
+  waPhotoTransfer.dataset.importStarted = String(Date.now());
   document.getElementById("waPhotoTarget").textContent = "Import for " + [name, "+" + digits].filter(Boolean).join(" · ");
   // Deep-link to this exact contact rather than the WhatsApp Web homepage.
   const chatUrl = "https://web.whatsapp.com/send?phone=" + encodeURIComponent(digits);
@@ -2537,7 +2547,7 @@ waPhotoTransfer.addEventListener("change", () => {
     photoRemoved = false;
     document.getElementById("fPhotoInput").value = "";
     updatePhotoPreview();
-    delete waPhotoTransfer.dataset.importToken;
+    clearWhatsAppPhotoTarget();
     waPhotoTransfer.value = "";
     waPhotoStatus.textContent = "Photo ready. Check the preview and tap Save to attach it.";
     waPhotoStatus.dataset.error = "false";
