@@ -629,6 +629,37 @@
   #dtmfPlayBtn { color: white; background: var(--accent); }
   #dtmfStopBtn { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-soft); }
   .dtmf-help { font-size: 12px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
+
+  /* ---------- Enlarged contact photo ---------- */
+  .detail-photo-button {
+    padding: 0; border: 0; overflow: hidden; background: var(--line);
+    cursor: zoom-in;
+  }
+  .detail-photo-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  .photo-viewer {
+    width: min(94vw, 1100px); max-height: 94vh; max-height: 94dvh;
+    border: 0; border-radius: 16px; padding: 12px;
+    background: #171719; color: #fff; overflow: auto;
+    box-shadow: 0 16px 60px rgba(0,0,0,.4);
+  }
+  .photo-viewer::backdrop { background: rgba(0,0,0,.78); }
+  .photo-viewer-header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 2px 4px 12px;
+  }
+  .photo-viewer-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .photo-viewer-close {
+    flex: 0 0 auto; color: #fff; background: #333338;
+    border: 0; border-radius: 9px; font: inherit; font-weight: 600;
+    padding: 8px 14px; cursor: pointer;
+  }
+  .photo-viewer-image {
+    display: block; width: 100%; height: min(76vh, 900px);
+    height: min(76dvh, 900px); object-fit: contain;
+    border-radius: 6px;
+  }
+  .photo-viewer-image[hidden], .photo-viewer-error[hidden] { display: none; }
+  .photo-viewer-error { padding: 24px; text-align: center; color: #ddd; }
 </style>
 </head>
 <body>
@@ -889,6 +920,16 @@
     <button class="share-option cancel" id="qrSheetCancelBtn">Close</button>
   </div>
 </div>
+
+
+<dialog id="contactPhotoViewer" class="photo-viewer" aria-labelledby="contactPhotoTitle">
+  <div class="photo-viewer-header">
+    <div id="contactPhotoTitle" class="photo-viewer-title">Profile photo</div>
+    <button type="button" id="contactPhotoClose" class="photo-viewer-close" autofocus>Close</button>
+  </div>
+  <img id="contactPhotoImage" class="photo-viewer-image" alt="Contact profile photo">
+  <div id="contactPhotoError" class="photo-viewer-error" role="status" hidden>Unable to load the profile photo.</div>
+</dialog>
 
 <dialog id="dtmfDialog" class="dtmf-dialog" aria-labelledby="dtmfTitle">
   <div class="dtmf-dialog-header">
@@ -1180,6 +1221,7 @@ async function refreshFromSheet(showSyncing) {
 
 function showAuthScreen(hasUsers) {
   closeDtmf();
+  closeContactPhoto();
   document.getElementById("app").style.display = "none";
   document.getElementById("authScreen").style.display = "flex";
   authScreenMode = hasUsers ? "login" : "bootstrap";
@@ -1495,12 +1537,18 @@ function openDetail(c) {
   try {
     const header = document.createElement("div");
     header.className = "detail-header";
-    const av = document.createElement("div");
-    av.className = "detail-avatar";
     const detailPhoto = asText(c.PhotoUrl).trim();
+    const av = document.createElement(detailPhoto ? "button" : "div");
+    av.className = "detail-avatar";
     if (detailPhoto) {
+      av.type = "button";
+      av.classList.add("detail-photo-button");
+      av.title = "Enlarge profile photo";
+      av.setAttribute("aria-label", "Enlarge profile photo");
+      av.addEventListener("click", () => openContactPhoto(detailPhoto, asText(c.Name)));
       const img = document.createElement("img");
       img.src = detailPhoto;
+      img.alt = "";
       img.style.width = "100%"; img.style.height = "100%"; img.style.borderRadius = "50%"; img.style.objectFit = "cover";
       av.appendChild(img);
     } else {
@@ -2453,6 +2501,42 @@ document.getElementById("keypadCallBtn").addEventListener("click", () => {
   setTimeout(resetKeypad, 400);
 });
 
+
+
+/* ---------------- Enlarged contact photo ---------------- */
+
+const contactPhotoViewer = document.getElementById("contactPhotoViewer");
+const contactPhotoImage = document.getElementById("contactPhotoImage");
+const contactPhotoError = document.getElementById("contactPhotoError");
+
+function openContactPhoto(url, name) {
+  if (!url) return;
+  document.getElementById("contactPhotoTitle").textContent = name.trim() || "Profile photo";
+  contactPhotoImage.alt = name.trim() ? name.trim() + "'s profile photo" : "Contact profile photo";
+  contactPhotoImage.hidden = false;
+  contactPhotoError.hidden = true;
+  // Reuse the original saved image URL, not the circular avatar crop.
+  contactPhotoImage.src = url;
+  if (!contactPhotoViewer.open) contactPhotoViewer.showModal();
+}
+
+function closeContactPhoto() {
+  if (contactPhotoViewer.open) contactPhotoViewer.close();
+}
+
+document.getElementById("contactPhotoClose").addEventListener("click", closeContactPhoto);
+contactPhotoViewer.addEventListener("click", e => {
+  if (e.target === contactPhotoViewer) closeContactPhoto();
+});
+contactPhotoViewer.addEventListener("close", () => {
+  if (!contactPhotoViewer.open) contactPhotoImage.removeAttribute("src");
+});
+contactPhotoImage.addEventListener("error", () => {
+  if (contactPhotoViewer.open && contactPhotoImage.hasAttribute("src")) {
+    contactPhotoImage.hidden = true;
+    contactPhotoError.hidden = false;
+  }
+});
 
 /* ---------------- DTMF calling (local Web Audio, no phone/backend access) ---------------- */
 
