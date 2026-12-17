@@ -780,7 +780,7 @@
         <button type="button" class="secondary-btn wa-photo-btn" id="waPhotoStart"><span class="wa-photo-icon" aria-hidden="true">↗</span> Import WhatsApp Photo</button>
         <div class="wa-photo-panel" id="waPhotoPanel" hidden>
           <strong id="waPhotoTarget"></strong>
-          <p>The selected contact's WhatsApp chat opens directly. Extension v1.1 opens the visible profile photo when available. Right-click the enlarged photo and choose “Import into Contact Manager”. If it does not open, click the contact's photo manually.</p>
+          <p>The selected contact's WhatsApp chat opens directly. Extension v1.2 opens the visible profile photo and shows the progress in WhatsApp. Right-click the enlarged photo and choose “Import into Contact Manager”. If it does not open, click the contact's photo manually.</p>
           <div class="wa-photo-links">
             <a id="waPhotoChat" href="#" target="_blank" rel="noopener noreferrer">Open selected contact</a>
             <a id="waPhotoFallback" href="#" target="_blank" rel="noopener noreferrer">Alternative WhatsApp link</a>
@@ -2501,10 +2501,15 @@ waPhotoStart.addEventListener("click", () => {
   waPhotoPanel.hidden = false;
   waPhotoStatus.textContent = "Waiting for selected photo…";
   waPhotoStart.disabled = true;
-  // Open on the user's click, so the popup is not opened asynchronously.
-  // The two links remain available if the browser blocks popups or a login
-  // redirect drops the target number.
-  window.open(chatUrl, "_blank", "noopener,noreferrer");
+  // Version 1.2 owns the new WhatsApp tab and keeps the target across
+  // WhatsApp's navigation/redirects. Older versions retain manual import.
+  if (document.documentElement.dataset.cmPhotoBridge === "1.2") {
+    waPhotoStatus.textContent = "Extension v1.2 connected. Opening the selected contact…";
+    document.dispatchEvent(new Event("cm-photo-open"));
+  } else {
+    waPhotoStatus.textContent = "Auto-open extension v1.2 not detected. Update it or open the photo manually.";
+    window.open(chatUrl, "_blank", "noopener,noreferrer");
+  }
 });
 document.getElementById("waPhotoCancel").addEventListener("click", cancelWhatsAppPhotoImport);
 for (const id of ["fName", "fPhone", "fWhatsApp"]) {
