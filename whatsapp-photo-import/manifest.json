@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TVS Contact Manager - Photo Import",
-  "version": "1.2.2",
-  "description": "Open the selected WhatsApp contact and its visible profile photo, then import the image you choose.",
+  "version": "1.3.0",
+  "description": "Safely opens only verified visible profile photo controls. Stops when no actual photo is available.",
   "permissions": [
     "activeTab",
     "scripting",
