@@ -13,9 +13,10 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-// No WhatsApp scripts run until the user selects the extension's image menu.
-// No cookies, chat text, contacts, internal WhatsApp objects, or network
-// endpoints are read. No cross-origin restrictions are circumvented.
+// Import reads only the selected visible image. The separate profile opener
+// can navigate the visible UI after a matching, user-initiated import request.
+// No cookies, chat text, internal WhatsApp objects or private endpoints are read.
+
 function pendingImport() {
   if (location.origin !== "https://nithindcvtp.github.io" ||
       location.pathname !== "/tvs/phone.html") return null;
@@ -23,6 +24,50 @@ function pendingImport() {
   const field = document.getElementById("waPhotoTransfer");
   return form?.classList.contains("open") && field?.dataset.importToken || null;
 }
+
+function pendingAutoImport() {
+  if (location.origin !== "https://nithindcvtp.github.io" ||
+      location.pathname !== "/tvs/phone.html") return null;
+  const form = document.getElementById("formOverlay");
+  const field = document.getElementById("waPhotoTransfer");
+  if (!form?.classList.contains("open") || !field?.dataset.importToken ||
+      !/^[1-9]\d{7,14}$/.test(field.dataset.importPhone || "")) return null;
+  const started = Number(field.dataset.importStarted);
+  if (!Number.isFinite(started) || started > Date.now() || Date.now() - started > 120000) return null;
+  return {token:field.dataset.importToken,phone:field.dataset.importPhone,name:field.dataset.importName || ""};
+}
+
+// Authorize only a direct link for the exact selected phone number, and only
+// while one contact form is waiting for the photo. Recheck before each click.
+async function authorizeProfileOpen(message, sender) {
+  if (!sender.tab?.id || sender.frameId !== 0) return {ok:false};
+  let url;
+  try { url = new URL(sender.url); } catch { return {ok:false}; }
+  if (url.origin !== "https://web.whatsapp.com" ||
+      !/^[1-9]\d{7,14}$/.test(message.phone || "")) return {ok:false};
+  const isFirst = message.type === "authorize-profile-open";
+  if (isFirst && (!/^\/send\/?$/.test(url.pathname) ||
+      url.searchParams.get("phone") !== message.phone)) return {ok:false};
+  if (!isFirst && url.searchParams.has("phone") &&
+      url.searchParams.get("phone") !== message.phone) return {ok:false};
+  const tabs = await chrome.tabs.query({url:MANAGER_PATTERN});
+  const ready = [];
+  for (const tab of tabs) {
+    try {
+      const request = await runInTab(tab.id, pendingAutoImport);
+      if (request?.token) ready.push(request);
+    } catch { /* No manager import is active in this tab. */ }
+  }
+  if (ready.length !== 1 || ready[0].phone !== message.phone ||
+      (!isFirst && ready[0].token !== message.token)) return {ok:false};
+  return {ok:true,token:ready[0].token,name:ready[0].name};
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (!message || !["authorize-profile-open","recheck-profile-open"].includes(message.type)) return;
+  authorizeProfileOpen(message,sender).then(respond, () => respond({ok:false}));
+  return true;
+});
 
 function readSelectedPhoto(srcUrl) {
   if (location.origin !== "https://web.whatsapp.com") throw new Error("Open WhatsApp Web first.");
