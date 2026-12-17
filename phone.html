@@ -780,13 +780,14 @@
         <button type="button" class="secondary-btn wa-photo-btn" id="waPhotoStart"><span class="wa-photo-icon" aria-hidden="true">↗</span> Import WhatsApp Photo</button>
         <div class="wa-photo-panel" id="waPhotoPanel" hidden>
           <strong id="waPhotoTarget"></strong>
-          <p>Open the person's profile in WhatsApp Web. Right-click a visible photo and choose “Import into Contact Manager”. Verify the contact and preview before saving.</p>
+          <p>The selected contact's WhatsApp chat opens directly. Click their name or photo at the top to open their profile, then right-click the visible profile photo and choose “Import into Contact Manager”.</p>
           <div class="wa-photo-links">
-            <a id="waPhotoChat" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web</a>
+            <a id="waPhotoChat" href="#" target="_blank" rel="noopener noreferrer">Open selected contact</a>
+            <a id="waPhotoFallback" href="#" target="_blank" rel="noopener noreferrer">Alternative WhatsApp link</a>
             <a href="whatsapp-photo-import.html" target="_blank" rel="noopener noreferrer">Install extension</a>
             <button type="button" class="text-btn" id="waPhotoCancel">Cancel import</button>
           </div>
-          <p>Already signed in? Use that existing WhatsApp tab instead. Import only photos you have permission to store and share.</p>
+          <p>Verify the person before importing. Import only photos you have permission to store and share. The links open a chat without sending a message.</p>
           <div id="waPhotoStatus" class="wa-photo-status" role="status" aria-live="polite"></div>
           <input type="file" id="waPhotoTransfer" accept="image/jpeg,image/png" hidden>
         </div>
@@ -1608,7 +1609,7 @@ function openDetail(c) {
     const addressText = asText(c.Address);
     const whatsappRaw = asText(c.WhatsApp).trim() || phoneText.trim();
     const whatsappIsFallback = !asText(c.WhatsApp).trim() && !!phoneText.trim();
-    const whatsappText = whatsappRaw.replace(/[^\d+]/g, "");
+    const whatsappText = normalizeWhatsAppNumber(whatsappRaw);
     const telegramUsername = asText(c.Telegram).replace(/^@/, "").trim();
     const telegramIsFallback = !telegramUsername && !!phoneText.trim();
     const telegramPhoneDigits = phoneText.replace(/[^\d+]/g, "");
@@ -1630,7 +1631,7 @@ function openDetail(c) {
     actions.appendChild(makeDtmfAction(phoneText, asText(c.Name)));
     actions.appendChild(actionLink("✉️", "Email", emailText ? `mailto:${emailText}` : null));
     actions.appendChild(actionLink("🗺️", "Map", mapHref));
-    actions.appendChild(actionLink("💬", "WhatsApp", whatsappText ? `https://wa.me/${whatsappText.replace(/^\+/, "")}` : null));
+    actions.appendChild(actionLink("💬", "WhatsApp", whatsappText ? `https://wa.me/${whatsappText}` : null));
     actions.appendChild(actionLink("✈️", "Telegram", telegramUsername ? `https://t.me/${telegramUsername}` : (telegramIsFallback ? `https://t.me/${telegramPhoneWithPlus}` : null)));
     actions.appendChild(actionLink("📤", "Share", "#", (e) => { e.preventDefault(); openShareSheet(c); }));
     actions.appendChild(actionLink("🔳", "QR Code", "#", (e) => { e.preventDefault(); openQRSheet(c); }));
@@ -2446,27 +2447,54 @@ function cancelWhatsAppPhotoImport() {
   waPhotoStart.disabled = false;
 }
 
+// WhatsApp click-to-chat requires international digits, without + or an
+// international dialing prefix. This directory uses India (+91) as the
+// default for unqualified 10-digit numbers. Do not edit the saved number.
+function normalizeWhatsAppNumber(value) {
+  const raw = asText(value).trim();
+  if (!raw || !/^\+?[\d\s().-]+$/.test(raw)) return "";
+  let digits = normalizePhone(raw);
+  if (raw.startsWith("+")) {
+    // Explicit international number: do not add another country code.
+  } else if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  } else if (/^0[1-9]\d{9}$/.test(digits)) {
+    digits = "91" + digits.slice(1);
+  } else if (/^[1-9]\d{9}$/.test(digits)) {
+    digits = "91" + digits;
+  } else if (!/^[1-9]\d{10,14}$/.test(digits)) {
+    return "";
+  }
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
+}
+
 function waPhotoPhone() {
   const raw = document.getElementById("fWhatsApp").value.trim() || document.getElementById("fPhone").value.trim();
-  // Do not silently invent a country code. The open-chat link is only
-  // specific when the contact's number is already in international format.
-  const digits = normalizePhone(raw);
-  return raw.startsWith("+") && /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
+  return normalizeWhatsAppNumber(raw);
 }
 
 waPhotoStart.addEventListener("click", () => {
   if (!document.getElementById("formOverlay").classList.contains("open")) return;
   const name = document.getElementById("fName").value.trim();
-  const rawPhone = document.getElementById("fWhatsApp").value.trim() || document.getElementById("fPhone").value.trim();
-  if (!name && !rawPhone) { alert("Enter the contact's name or phone number first."); return; }
+  const digits = waPhotoPhone();
+  if (!digits) {
+    alert("Enter a valid WhatsApp or phone number first. For non-Indian contacts, include their country code (for example +44).");
+    return;
+  }
   cancelWhatsAppPhotoImport();
   waPhotoTransfer.dataset.importToken = crypto.randomUUID();
-  document.getElementById("waPhotoTarget").textContent = "Import for " + [name, rawPhone].filter(Boolean).join(" · ");
-  const digits = waPhotoPhone();
-  document.getElementById("waPhotoChat").href = digits ? "https://web.whatsapp.com/send?phone=" + encodeURIComponent(digits) : "https://web.whatsapp.com/";
+  document.getElementById("waPhotoTarget").textContent = "Import for " + [name, "+" + digits].filter(Boolean).join(" · ");
+  // Deep-link to this exact contact rather than the WhatsApp Web homepage.
+  const chatUrl = "https://web.whatsapp.com/send?phone=" + encodeURIComponent(digits);
+  document.getElementById("waPhotoChat").href = chatUrl;
+  document.getElementById("waPhotoFallback").href = "https://wa.me/" + encodeURIComponent(digits);
   waPhotoPanel.hidden = false;
   waPhotoStatus.textContent = "Waiting for selected photo…";
   waPhotoStart.disabled = true;
+  // Open on the user's click, so the popup is not opened asynchronously.
+  // The two links remain available if the browser blocks popups or a login
+  // redirect drops the target number.
+  window.open(chatUrl, "_blank", "noopener,noreferrer");
 });
 document.getElementById("waPhotoCancel").addEventListener("click", cancelWhatsAppPhotoImport);
 for (const id of ["fName", "fPhone", "fWhatsApp"]) {
