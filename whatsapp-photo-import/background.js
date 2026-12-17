@@ -31,7 +31,7 @@ function pendingAutoImport() {
   const form = document.getElementById("formOverlay");
   const field = document.getElementById("waPhotoTransfer");
   if (!form?.classList.contains("open") || !field?.dataset.importToken ||
-      field.dataset.importSafeVersion !== "1.3.0" ||
+      field.dataset.importSafeVersion !== "1.3.1" ||
       !/^[1-9]\d{7,14}$/.test(field.dataset.importPhone || "")) return null;
   const started = Number(field.dataset.importStarted);
   if (!Number.isFinite(started) || started > Date.now() || Date.now() - started > 120000) return null;
