@@ -594,6 +594,41 @@
   .auth-card .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; line-height: 1.4; }
   .auth-error { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 16px; }
   .auth-hint { color: var(--muted); font-size: 12px; margin-top: 16px; line-height: 1.5; text-align: center; }
+
+  /* ---------- DTMF calling ---------- */
+  .dtmf-action { cursor: pointer; font-family: inherit; }
+  .dtmf-action:disabled { opacity: .45; cursor: not-allowed; }
+  .dtmf-keypad-btn {
+    max-width: 300px; margin-top: 14px; padding: 11px 16px;
+  }
+  .dtmf-recent-btn {
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--accent-soft); color: var(--accent-ink);
+    padding: 9px 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+    flex: 0 0 auto;
+  }
+  .dtmf-dialog {
+    width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px);
+    overflow: auto; border: 1px solid var(--line); border-radius: 20px;
+    background: var(--surface); color: var(--ink); padding: 22px;
+    box-shadow: 0 12px 48px rgba(0,0,0,.22);
+  }
+  .dtmf-dialog::backdrop { background: rgba(28,27,31,.48); }
+  .dtmf-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .dtmf-dialog-header h2 { margin: 0; font-size: 21px; }
+  .dtmf-dialog .dtmf-contact { margin: 6px 0 18px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+  .dtmf-dialog .field { margin-bottom: 12px; }
+  #dtmfPrefix { font-size: 19px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
+  .dtmf-preview-box { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .dtmf-preview-box label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  #dtmfSequence { display: block; margin: 6px 0 0; font-size: 24px; font-weight: 600; letter-spacing: 1px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #dtmfStatus { font-size: 13px; min-height: 20px; margin: 12px 0; color: var(--muted); }
+  #dtmfStatus[data-error="true"] { color: var(--danger); }
+  .dtmf-dialog-actions { display: flex; gap: 10px; }
+  .dtmf-dialog-actions button { flex: 1; font-family: inherit; }
+  #dtmfPlayBtn { color: white; background: var(--accent); }
+  #dtmfStopBtn { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-soft); }
+  .dtmf-help { font-size: 12px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -657,6 +692,7 @@
       <a class="keypad-call-btn disabled" id="keypadCallBtn">📞</a>
       <button class="keypad-backspace" id="keypadBackspaceBtn">⌫</button>
     </div>
+    <button type="button" class="secondary-btn dtmf-keypad-btn" id="keypadDtmfBtn" disabled>DTMF Call</button>
     <div class="keypad-matches" id="keypadMatches"></div>
   </div>
 
@@ -853,6 +889,29 @@
     <button class="share-option cancel" id="qrSheetCancelBtn">Close</button>
   </div>
 </div>
+
+<dialog id="dtmfDialog" class="dtmf-dialog" aria-labelledby="dtmfTitle">
+  <div class="dtmf-dialog-header">
+    <h2 id="dtmfTitle">DTMF Call</h2>
+    <button type="button" class="text-btn" id="dtmfCloseBtn">Close</button>
+  </div>
+  <div class="dtmf-contact" id="dtmfContact"></div>
+  <div class="field">
+    <label for="dtmfPrefix">Dialing prefix (optional, up to 4 characters)</label>
+    <input type="text" id="dtmfPrefix" maxlength="4" placeholder="e.g. 0, 00, *9#" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="dtmfPrefixHint">
+    <div id="dtmfPrefixHint" class="dtmf-help">0–9, * and # (also A–D). Leave blank for no prefix.</div>
+  </div>
+  <div class="dtmf-preview-box">
+    <label for="dtmfSequence">Number to broadcast</label>
+    <output id="dtmfSequence" aria-live="polite"></output>
+  </div>
+  <p id="dtmfStatus" role="status" aria-live="polite">Ready to play</p>
+  <div class="dtmf-dialog-actions">
+    <button type="button" id="dtmfPlayBtn" class="secondary-btn">Play tones</button>
+    <button type="button" id="dtmfStopBtn" class="secondary-btn" disabled>Stop</button>
+  </div>
+  <p class="dtmf-help">Plays audible dialing tones through this device’s speakers. This does not start a phone call.</p>
+</dialog>
 
 <script>
 /* ============================================================
@@ -1120,6 +1179,7 @@ async function refreshFromSheet(showSyncing) {
 /* ---------------- Auth screen / account UI ---------------- */
 
 function showAuthScreen(hasUsers) {
+  closeDtmf();
   document.getElementById("app").style.display = "none";
   document.getElementById("authScreen").style.display = "flex";
   authScreenMode = hasUsers ? "login" : "bootstrap";
@@ -1495,6 +1555,7 @@ function openDetail(c) {
     const actions = document.createElement("div");
     actions.className = "action-row";
     actions.appendChild(actionLink("📞", "Call", phoneText ? `tel:${phoneText.replace(/\s+/g, "")}` : null, () => addRecentCall(asText(c.Name), phoneText)));
+    actions.appendChild(makeDtmfAction(phoneText, asText(c.Name)));
     actions.appendChild(actionLink("✉️", "Email", emailText ? `mailto:${emailText}` : null));
     actions.appendChild(actionLink("🗺️", "Map", mapHref));
     actions.appendChild(actionLink("💬", "WhatsApp", whatsappText ? `https://wa.me/${whatsappText.replace(/^\+/, "")}` : null));
@@ -1922,6 +1983,17 @@ function renderRecents() {
 
     row.appendChild(avatar);
     row.appendChild(meta);
+    const dtmfBtn = document.createElement("button");
+    dtmfBtn.type = "button";
+    dtmfBtn.className = "dtmf-recent-btn";
+    dtmfBtn.textContent = "DTMF";
+    dtmfBtn.title = "DTMF Call";
+    dtmfBtn.disabled = !dtmfNumber(entry.phone);
+    dtmfBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      openDtmf(entry.phone, matched ? matched.Name : entry.name);
+    });
+    row.appendChild(dtmfBtn);
     row.appendChild(callBtn);
     listEl.appendChild(row);
   });
@@ -1939,6 +2011,7 @@ function renderKeypad() {
     callBtn.removeAttribute("href");
     callBtn.classList.add("disabled");
   }
+  document.getElementById("keypadDtmfBtn").disabled = !dtmfNumber(keypadDigits);
   renderKeypadMatches();
 }
 
@@ -2378,6 +2451,162 @@ document.getElementById("keypadCallBtn").addEventListener("click", () => {
   // Resetting synchronously here was wiping the href out before the
   // browser could actually place the call.
   setTimeout(resetKeypad, 400);
+});
+
+
+/* ---------------- DTMF calling (local Web Audio, no phone/backend access) ---------------- */
+
+const DTMF_FREQUENCIES = Object.freeze({
+  "1": [697, 1209], "2": [697, 1336], "3": [697, 1477], "A": [697, 1633],
+  "4": [770, 1209], "5": [770, 1336], "6": [770, 1477], "B": [770, 1633],
+  "7": [852, 1209], "8": [852, 1336], "9": [852, 1477], "C": [852, 1633],
+  "*": [941, 1209], "0": [941, 1336], "#": [941, 1477], "D": [941, 1633]
+});
+const DTMF_TONE_SECONDS = 0.15;
+const DTMF_GAP_SECONDS = 0.10;
+const dtmfDialog = document.getElementById("dtmfDialog");
+const dtmfPrefixField = document.getElementById("dtmfPrefix");
+const dtmfSequenceOutput = document.getElementById("dtmfSequence");
+const dtmfPlayBtn = document.getElementById("dtmfPlayBtn");
+const dtmfStopBtn = document.getElementById("dtmfStopBtn");
+const dtmfStatus = document.getElementById("dtmfStatus");
+let dtmfSelectedNumber = "";
+let dtmfContext = null;
+let dtmfPlaying = false;
+let dtmfGeneration = 0;
+
+// Keep leading zeros and DTMF symbols. Strip only common visual separators
+// and the international '+' marker (which has no DTMF frequency).
+function dtmfNumber(value) {
+  const number = asText(value).trim().toUpperCase().replace(/^\+/, "").replace(/[\s().-]/g, "");
+  return /^[0-9*#A-D]{1,64}$/.test(number) ? number : "";
+}
+
+function dtmfPrefix() {
+  return dtmfPrefixField.value.toUpperCase();
+}
+
+function setDtmfStatus(text, error = false) {
+  dtmfStatus.textContent = text;
+  dtmfStatus.dataset.error = String(error);
+}
+
+function updateDtmfPreview() {
+  const prefix = dtmfPrefix();
+  const valid = /^[0-9*#A-D]{0,4}$/.test(prefix);
+  const sequence = valid && dtmfSelectedNumber ? prefix + dtmfSelectedNumber : "";
+  dtmfSequenceOutput.textContent = sequence || "—";
+  dtmfPrefixField.setAttribute("aria-invalid", String(!valid));
+  dtmfPrefixField.disabled = dtmfPlaying;
+  dtmfPlayBtn.disabled = dtmfPlaying || !sequence;
+  dtmfStopBtn.disabled = !dtmfPlaying;
+  if (!valid) setDtmfStatus("Use up to 4 DTMF characters: 0–9, *, # or A–D.", true);
+  return sequence;
+}
+
+function makeDtmfAction(phone, name) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "action-btn dtmf-action";
+  btn.innerHTML = '<span class="glyph" aria-hidden="true">🔊</span>DTMF Call';
+  btn.disabled = !dtmfNumber(phone);
+  btn.addEventListener("click", () => openDtmf(phone, name));
+  return btn;
+}
+
+function openDtmf(phone, name) {
+  const number = dtmfNumber(phone);
+  if (!number) return;
+  stopDtmf();
+  dtmfSelectedNumber = number;
+  dtmfPrefixField.value = "";
+  document.getElementById("dtmfContact").textContent =
+    [asText(name).trim(), asText(phone).trim()].filter(Boolean).join(" · ");
+  setDtmfStatus("Ready to play");
+  updateDtmfPreview();
+  if (!dtmfDialog.open) dtmfDialog.showModal();
+}
+
+function stopDtmf(message) {
+  ++dtmfGeneration;
+  const ctx = dtmfContext;
+  dtmfContext = null;
+  dtmfPlaying = false;
+  if (ctx && ctx.state !== "closed") ctx.close().catch(() => {});
+  updateDtmfPreview();
+  if (message) setDtmfStatus(message);
+}
+
+function closeDtmf() {
+  stopDtmf();
+  if (dtmfDialog.open) dtmfDialog.close();
+}
+
+async function playDtmf() {
+  if (dtmfPlaying || !dtmfDialog.open) return;
+  const sequence = updateDtmfPreview();
+  if (!sequence) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    setDtmfStatus("This browser does not support Web Audio. Try Chrome or Edge.", true);
+    return;
+  }
+  const generation = ++dtmfGeneration;
+  dtmfPlaying = true;
+  updateDtmfPreview();
+  setDtmfStatus("Preparing audio…");
+  try {
+    const ctx = new AudioContextClass();
+    dtmfContext = ctx;
+    await ctx.resume();
+    if (generation !== dtmfGeneration || !dtmfDialog.open) return;
+    const start = ctx.currentTime + 0.06;
+    let lastOscillator;
+    // Two simultaneous sine waves per character, with short fades to avoid
+    // clicks and a silent interval between characters for reliable decoding.
+    for (let i = 0; i < sequence.length; i++) {
+      const t = start + i * (DTMF_TONE_SECONDS + DTMF_GAP_SECONDS);
+      const end = t + DTMF_TONE_SECONDS;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.32, t + 0.005);
+      gain.gain.setValueAtTime(0.32, end - 0.005);
+      gain.gain.linearRampToValueAtTime(0, end);
+      gain.connect(ctx.destination);
+      for (const frequency of DTMF_FREQUENCIES[sequence[i]]) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(frequency, t);
+        osc.connect(gain);
+        osc.start(t);
+        osc.stop(end);
+        lastOscillator = osc;
+      }
+    }
+    setDtmfStatus("Playing " + sequence.length + " tones…");
+    lastOscillator.onended = () => {
+      if (generation === dtmfGeneration) stopDtmf("Broadcast complete.");
+    };
+  } catch (err) {
+    if (generation !== dtmfGeneration) return;
+    stopDtmf();
+    setDtmfStatus("Could not play audio. Check your browser's sound settings and try again.", true);
+  }
+}
+
+dtmfPrefixField.addEventListener("input", () => {
+  if (!dtmfPlaying) setDtmfStatus("Ready to play");
+  updateDtmfPreview();
+});
+dtmfPlayBtn.addEventListener("click", playDtmf);
+dtmfStopBtn.addEventListener("click", () => stopDtmf("Stopped."));
+document.getElementById("dtmfCloseBtn").addEventListener("click", closeDtmf);
+dtmfDialog.addEventListener("cancel", event => { event.preventDefault(); closeDtmf(); });
+dtmfDialog.addEventListener("close", () => { if (!dtmfDialog.open) stopDtmf(); });
+window.addEventListener("pagehide", () => stopDtmf());
+document.getElementById("keypadDtmfBtn").addEventListener("click", () => {
+  const matched = findContactByPhone(keypadDigits);
+  openDtmf(keypadDigits, matched ? matched.Name : "");
 });
 
 /* ---------------- Boot ---------------- */
