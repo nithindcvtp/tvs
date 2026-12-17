@@ -2443,6 +2443,7 @@ function clearWhatsAppPhotoTarget() {
   delete waPhotoTransfer.dataset.importPhone;
   delete waPhotoTransfer.dataset.importName;
   delete waPhotoTransfer.dataset.importStarted;
+  delete waPhotoTransfer.dataset.importSafeVersion;
 }
 
 function cancelWhatsAppPhotoImport() {
@@ -2498,6 +2499,7 @@ waPhotoStart.addEventListener("click", () => {
     waPhotoTransfer.dataset.importPhone = digits;
     waPhotoTransfer.dataset.importName = name;
     waPhotoTransfer.dataset.importStarted = String(Date.now());
+    waPhotoTransfer.dataset.importSafeVersion = "1.3.0";
   }
   document.getElementById("waPhotoTarget").textContent = "Import for " + [name, "+" + digits].filter(Boolean).join(" · ");
   // Deep-link to this exact contact rather than the WhatsApp Web homepage.
