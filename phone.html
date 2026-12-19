@@ -629,6 +629,28 @@
   #dtmfPlayBtn { color: white; background: var(--accent); }
   #dtmfStopBtn { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-soft); }
   .dtmf-help { font-size: 12px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
+  .dtmf-epabx { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px; }
+  .dtmf-epabx h3 { font-size: 16px; margin: 0 0 5px; }
+  .dtmf-epabx .dtmf-help { margin: 0 0 12px; }
+  .dtmf-feature-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .dtmf-feature-btn { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; justify-content: center; min-height: 58px; text-align: left; padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+  .dtmf-feature-btn strong { font-size: 13px; line-height: 1.25; }
+  .dtmf-feature-btn code { font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+  .dtmf-feature-btn.primary-feature { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent-ink); }
+  .dtmf-feature-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .dtmf-feature-btn:active:not(:disabled) { transform: scale(.98); }
+  .dtmf-more { margin-top: 12px; }
+  .dtmf-more summary { color: var(--accent-ink); font-size: 14px; font-weight: 650; cursor: pointer; padding: 7px 0; }
+  .dtmf-more .field { margin-top: 10px; }
+  .dtmf-more input { font-size: 16px; }
+  .dtmf-more .dtmf-help { margin: 8px 0; }
+  .dtmf-custom-row { display: flex; align-items: stretch; gap: 8px; }
+  .dtmf-custom-row input { min-width: 0; flex: 1; }
+  .dtmf-custom-row button { flex: 0 0 auto; }
+  .dtmf-playback { position: sticky; bottom: -22px; margin: 14px -22px -22px; padding: 10px 22px 15px; background: var(--surface); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+  .dtmf-playback #dtmfStatus { flex: 1; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .dtmf-playback #dtmfStopBtn { flex: 0 0 auto; width: auto; padding: 9px 16px; }
+  .dtmf-playback #dtmfStopBtn:disabled { opacity: .5; }
 
   /* ---------- WhatsApp photo import ---------- */
   .wa-photo-btn { width:100%; margin-top:10px; display:flex; align-items:center; justify-content:center; gap:8px; background:#e8f5ee; color:#16634a; border:1px solid #bddfce; font-weight:650; }
@@ -971,12 +993,45 @@
     <label for="dtmfSequence">Number to broadcast</label>
     <output id="dtmfSequence" aria-live="polite"></output>
   </div>
-  <p id="dtmfStatus" role="status" aria-live="polite">Ready to play</p>
-  <div class="dtmf-dialog-actions">
-    <button type="button" id="dtmfPlayBtn" class="secondary-btn">Play tones</button>
+  <div class="dtmf-dialog-actions" style="margin-top:12px">
+    <button type="button" id="dtmfPlayBtn" class="secondary-btn">▶ Play dialing tones</button>
+  </div>
+  <section class="dtmf-epabx" aria-labelledby="dtmfEpabxTitle">
+    <h3 id="dtmfEpabxTitle">EPABX controls</h3>
+    <p class="dtmf-help">Play service codes without the dialing prefix. Press the telephone’s R / Flash key first if required.</p>
+    <div class="dtmf-feature-grid">
+      <button type="button" class="dtmf-feature-btn primary-feature" data-dtmf-feature="*58"><strong>↻ Request callback</strong><code>*58</code></button>
+      <button type="button" class="dtmf-feature-btn" data-dtmf-feature="#58"><strong>Cancel callbacks</strong><code>#58</code></button>
+      <button type="button" class="dtmf-feature-btn" data-dtmf-feature="*57"><strong>Group call pickup</strong><code>*57</code></button>
+      <button type="button" class="dtmf-feature-btn" data-dtmf-feature="#1"><strong>Cancel forwarding</strong><code>#1</code></button>
+    </div>
+    <details class="dtmf-more" id="dtmfMoreFeatures">
+      <summary>More EPABX features</summary>
+      <div class="field">
+        <label for="dtmfFeatureExtension">Target extension</label>
+        <input type="text" id="dtmfFeatureExtension" inputmode="numeric" maxlength="8" placeholder="e.g. 225" autocomplete="off" pattern="[0-9]{1,8}">
+      </div>
+      <div class="dtmf-feature-grid">
+        <button type="button" class="dtmf-feature-btn" data-dtmf-feature="*59" data-dtmf-target><strong>Pick up extension</strong><code>*59 + extension</code></button>
+        <button type="button" class="dtmf-feature-btn" data-dtmf-feature="*11" data-dtmf-target data-dtmf-confirm="true"><strong>Forward all calls</strong><code>*11 + extension</code></button>
+        <button type="button" class="dtmf-feature-btn" data-dtmf-feature="*97" data-dtmf-confirm="true"><strong>Do not disturb</strong><code>*97</code></button>
+        <button type="button" class="dtmf-feature-btn" data-dtmf-feature="#97"><strong>Cancel DND</strong><code>#97</code></button>
+      </div>
+      <div class="field">
+        <label for="dtmfCustomCode">Custom service code</label>
+        <div class="dtmf-custom-row">
+          <input type="text" id="dtmfCustomCode" maxlength="64" placeholder="e.g. *58" autocomplete="off" spellcheck="false" autocapitalize="characters">
+          <button type="button" id="dtmfCustomPlay" class="secondary-btn">Play</button>
+        </div>
+      </div>
+      <p class="dtmf-help">HiPath default codes; features and permissions vary by EPABX model. Group pickup requires a configured group. Test on an authorized extension.</p>
+    </details>
+  </section>
+  <p class="dtmf-help">Hold the device speaker near the telephone mouthpiece. Audio only; the website cannot detect busy tone, perform a hook flash, or confirm that the EPABX accepted a code.</p>
+  <div class="dtmf-playback">
+    <p id="dtmfStatus" role="status" aria-live="polite">Ready to play</p>
     <button type="button" id="dtmfStopBtn" class="secondary-btn" disabled>Stop</button>
   </div>
-  <p class="dtmf-help">Plays audible dialing tones through this device’s speakers. This does not start a phone call.</p>
 </dialog>
 
 <script>
@@ -2725,6 +2780,10 @@ const dtmfSequenceOutput = document.getElementById("dtmfSequence");
 const dtmfPlayBtn = document.getElementById("dtmfPlayBtn");
 const dtmfStopBtn = document.getElementById("dtmfStopBtn");
 const dtmfStatus = document.getElementById("dtmfStatus");
+const dtmfFeatureButtons = Array.from(dtmfDialog.querySelectorAll("[data-dtmf-feature]"));
+const dtmfFeatureExtension = document.getElementById("dtmfFeatureExtension");
+const dtmfCustomCode = document.getElementById("dtmfCustomCode");
+const dtmfCustomPlay = document.getElementById("dtmfCustomPlay");
 let dtmfSelectedNumber = "";
 let dtmfContext = null;
 let dtmfPlaying = false;
@@ -2755,8 +2814,20 @@ function updateDtmfPreview() {
   dtmfPrefixField.disabled = dtmfPlaying;
   dtmfPlayBtn.disabled = dtmfPlaying || !sequence;
   dtmfStopBtn.disabled = !dtmfPlaying;
-  if (!valid) setDtmfStatus("Use up to 4 DTMF characters: 0–9, *, # or A–D.", true);
+  const targetValid = /^[0-9]{1,8}$/.test(dtmfFeatureExtension.value.trim());
+  dtmfFeatureExtension.disabled = dtmfPlaying;
+  dtmfCustomCode.disabled = dtmfPlaying;
+  dtmfCustomPlay.disabled = dtmfPlaying || !/^[0-9*#A-D]{1,64}$/.test(dtmfCustomCode.value.trim().toUpperCase());
+  dtmfFeatureButtons.forEach(btn => {
+    btn.disabled = dtmfPlaying || (btn.hasAttribute("data-dtmf-target") && !targetValid);
+  });
   return sequence;
+}
+
+function validateDtmfPrefix() {
+  if (!/^[0-9*#A-D]{0,4}$/.test(dtmfPrefix())) {
+    setDtmfStatus("Use up to 4 DTMF characters: 0–9, *, # or A–D.", true);
+  }
 }
 
 function makeDtmfAction(phone, name) {
@@ -2775,6 +2846,9 @@ function openDtmf(phone, name) {
   stopDtmf();
   dtmfSelectedNumber = number;
   dtmfPrefixField.value = DTMF_DEFAULT_PREFIX;
+  dtmfFeatureExtension.value = /^[0-9]{1,6}$/.test(number) ? number : "";
+  dtmfCustomCode.value = "";
+  document.getElementById("dtmfMoreFeatures").open = false;
   document.getElementById("dtmfContact").textContent =
     [asText(name).trim(), asText(phone).trim()].filter(Boolean).join(" · ");
   setDtmfStatus("Ready to play");
@@ -2801,7 +2875,11 @@ async function playDtmf() {
   if (dtmfPlaying || !dtmfDialog.open) return;
   const sequence = updateDtmfPreview();
   if (!sequence) return;
-  const prefixLength = dtmfPrefix().length;
+  return playDtmfSequence(sequence, dtmfPrefix().length, "Dialing");
+}
+
+async function playDtmfSequence(sequence, prefixLength = 0, label = "Service code") {
+  if (dtmfPlaying || !dtmfDialog.open || !/^[0-9*#A-D]{1,68}$/.test(sequence)) return;
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) {
     setDtmfStatus("This browser does not support Web Audio. Try Chrome or Edge.", true);
@@ -2840,9 +2918,9 @@ async function playDtmf() {
       // Slow down just the prefix, including the pause before the contact number.
       t = end + (i < prefixLength ? DTMF_PREFIX_GAP_SECONDS : DTMF_GAP_SECONDS);
     }
-    setDtmfStatus("Playing " + sequence.length + " tones…");
+    setDtmfStatus(label + ": " + sequence + " · Playing…");
     lastOscillator.onended = () => {
-      if (generation === dtmfGeneration) stopDtmf("Broadcast complete.");
+      if (generation === dtmfGeneration) stopDtmf(label + ": " + sequence + " · Tones played.");
     };
   } catch (err) {
     if (generation !== dtmfGeneration) return;
@@ -2854,6 +2932,24 @@ async function playDtmf() {
 dtmfPrefixField.addEventListener("input", () => {
   if (!dtmfPlaying) setDtmfStatus("Ready to play");
   updateDtmfPreview();
+  validateDtmfPrefix();
+});
+dtmfFeatureExtension.addEventListener("input", updateDtmfPreview);
+dtmfCustomCode.addEventListener("input", updateDtmfPreview);
+dtmfFeatureButtons.forEach(btn => {
+  btn.addEventListener("click", () => {
+    if (dtmfPlaying || !dtmfDialog.open) return;
+    const target = dtmfFeatureExtension.value.trim();
+    if (btn.hasAttribute("data-dtmf-target") && !/^[0-9]{1,8}$/.test(target)) return;
+    const code = btn.dataset.dtmfFeature + (btn.hasAttribute("data-dtmf-target") ? target : "");
+    const label = btn.querySelector("strong").textContent.replace(/^↻\s*/, "");
+    if (btn.dataset.dtmfConfirm && !window.confirm("Play " + code + " to enable " + label.toLowerCase() + "? This may redirect or block incoming calls. Only use on an authorized extension.")) return;
+    playDtmfSequence(code, 0, label);
+  });
+});
+dtmfCustomPlay.addEventListener("click", () => {
+  const code = dtmfCustomCode.value.trim().toUpperCase();
+  if (/^[0-9*#A-D]{1,64}$/.test(code)) playDtmfSequence(code, 0, "Service code");
 });
 dtmfPlayBtn.addEventListener("click", playDtmf);
 dtmfStopBtn.addEventListener("click", () => stopDtmf("Stopped."));
